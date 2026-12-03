@@ -1,0 +1,6 @@
+{
+  "name": "Unicorn Royal Racing",
+  "description": "Magical 3D fantasy unicorn racing game with winged unicorns, princess riders, enchanting tracks, speed boosts, and royal tournaments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
