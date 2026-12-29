@@ -95,10 +95,11 @@ fun RaceHudOverlay(
   BackHandler(onBack = onPause)
   val hud = uiState.hud
   val tourn = uiState.activeTournament
-  val trackTitle = if (tourn != null) {
-    "${tourn.cup.name} (${tourn.roundIndex + 1}/${tourn.cup.rounds.size})"
-  } else {
-    uiState.activeTrack.name
+  val elim = uiState.activeElimination
+  val trackTitle = when {
+    elim != null -> "Round ${elim.currentRound}/3 • ${hud.totalRacers} Left"
+    tourn != null -> "${tourn.cup.name} (${tourn.roundIndex + 1}/${tourn.cup.rounds.size})"
+    else -> uiState.activeTrack.name
   }
 
   Column(
@@ -132,8 +133,8 @@ fun RaceHudOverlay(
             horizontalArrangement = Arrangement.SpaceBetween
           ) {
             Text(
-              text = trackTitle,
-              fontSize = 11.sp,
+              text = "$trackTitle • CP ${hud.checkpointIndex}/${hud.totalCheckpoints}",
+              fontSize = 10.sp,
               fontWeight = FontWeight.ExtraBold,
               color = RoyalPurple,
               maxLines = 1,
@@ -169,6 +170,15 @@ fun RaceHudOverlay(
                   .fillMaxWidth(hud.progress.coerceIn(0f, 1f))
                   .height(10.dp)
                   .background(Brush.horizontalGradient(listOf(PrincessPink, GoldenLight)))
+              )
+            }
+            // Checkpoint tick markers at 33% and 66%
+            for (cp in floatArrayOf(0.33f, 0.66f)) {
+              Box(
+                modifier = Modifier
+                  .offset(x = (w - 3.dp) * cp)
+                  .size(width = 3.dp, height = 12.dp)
+                  .background(PearlWhite)
               )
             }
             hud.racerDots.forEach { dot ->

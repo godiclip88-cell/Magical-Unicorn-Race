@@ -5,16 +5,20 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.SoundEngine
 import com.example.game.data.GamePreferencesRepository
+import com.example.game.engine.EliminationLogic
 import com.example.game.engine.RaceEngine
 import com.example.game.model.ActiveTournament
+import com.example.game.model.EliminationChampionshipState
 import com.example.game.model.GameCatalog
 import com.example.game.model.GameScreen
 import com.example.game.model.GraphicsQuality
 import com.example.game.model.HudSnapshot
 import com.example.game.model.PlayerSaveState
 import com.example.game.model.RaceResult
+import com.example.game.model.RiderCustomization
 import com.example.game.model.TournamentDef
 import com.example.game.model.TrackDef
+import com.example.game.model.UnicornCustomization
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +36,12 @@ data class GameUiState(
   val countdownText: String = "3",
   val activeTrack: TrackDef = GameCatalog.tracks.first(),
   val activeTournament: ActiveTournament? = null,
+  val activeElimination: EliminationChampionshipState? = null,
+  val draftRiderCustom: RiderCustomization = RiderCustomization(),
+  val draftUnicornCustom: UnicornCustomization = UnicornCustomization(),
+  val studioShowBefore: Boolean = false,
+  val studioZoom: Float = 1.0f,
+  val selectedEliminationTrackIds: List<String> = listOf("royal_garden", "rainbow_kingdom", "cloud_palace"),
   val raceResult: RaceResult? = null,
   val isMutedAll: Boolean = false
 )
@@ -47,12 +57,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   val engine = RaceEngine(
     sound = sound,
-    onHudUpdate = { snapshot ->
-      _uiState.update { it.copy(hud = snapshot) }
-    },
-    onRaceFinished = { rawResult ->
-      handleRaceFinished(rawResult)
-    }
+    onHudUpdate = { snapshot -> _uiState.update { it.copy(hud = snapshot) } },
+    onRaceFinished = { rawResult -> handleRaceFinished(rawResult) }
   )
 
   init {
@@ -63,12 +69,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       engine.applyQuality(loaded.graphicsQuality, loaded.cameraShakeEnabled)
       engine.showShowcase(
         GameCatalog.unicornById(loaded.selectedUnicorn),
-        GameCatalog.riderById(loaded.selectedRider)
+        GameCatalog.riderById(loaded.selectedRider),
+        loaded.riderCustom,
+        loaded.unicornCustom
       )
-      _uiState.update { it.copy(save = loaded, loadingProgress = 0.6f) }
-      delay(350)
+      _uiState.update {
+        it.copy(
+          save = loaded,
+          draftRiderCustom = loaded.riderCustom,
+          draftUnicornCustom = loaded.unicornCustom,
+          loadingProgress = 0.65f
+        )
+      }
+      delay(300)
       _uiState.update { it.copy(loadingProgress = 1.0f) }
-      delay(220)
+      delay(180)
       _uiState.update { it.copy(screen = GameScreen.MENU) }
       if (loaded.musicEnabled) sound.startMusic()
     }
@@ -78,11 +93,38 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     countdownJob?.cancel()
     sound.playButton()
     val save = _uiState.value.save
-    if (screen == GameScreen.MENU) {
-      engine.showShowcase(
-        GameCatalog.unicornById(save.selectedUnicorn),
-        GameCatalog.riderById(save.selectedRider)
-      )
+    when (screen) {
+      GameScreen.CHARACTER_STUDIO -> {
+        _uiState.update {
+          it.copy(
+            draftRiderCustom = save.riderCustom,
+            draftUnicornCustom = save.unicornCustom,
+            studioShowBefore = false,
+            studioZoom = 1.0f,
+            screen = screen
+          )
+        }
+        engine.studioShowBefore = false
+        engine.studioZoom = 1.0f
+        engine.showShowcase(
+          GameCatalog.unicornById(save.selectedUnicorn),
+          GameCatalog.riderById(save.selectedRider),
+          save.riderCustom,
+          save.unicornCustom,
+          studioMode = true
+        )
+        return
+      }
+      GameScreen.MENU, GameScreen.UNICORNS, GameScreen.RIDERS -> {
+        engine.showShowcase(
+          GameCatalog.unicornById(save.selectedUnicorn),
+          GameCatalog.riderById(save.selectedRider),
+          save.riderCustom,
+          save.unicornCustom,
+          studioMode = false
+        )
+      }
+      else -> {}
     }
     _uiState.update { it.copy(screen = screen) }
   }
@@ -94,6 +136,82 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update { it.copy(isMutedAll = next) }
   }
 
+  // ---- Character Studio Actions ----
+  fun updateDraftRider(transform: (RiderCustomization) -> RiderCustomization) {
+    val cur = _uiState.value
+    val nextR = transform(cur.draftRiderCustom)
+    _uiState.update { it.copy(draftRiderCustom = nextR) }
+    engine.updateStudioPreview(
+      GameCatalog.unicornById(cur.save.selectedUnicorn),
+      GameCatalog.riderById(cur.save.selectedRider),
+      nextR,
+      cur.draftUnicornCustom
+    )
+  }
+
+  fun updateDraftUnicorn(transform: (UnicornCustomization) -> UnicornCustomization) {
+    val cur = _uiState.value
+    val nextU = transform(cur.draftUnicornCustom)
+    _uiState.update { it.copy(draftUnicornCustom = nextU) }
+    engine.updateStudioPreview(
+      GameCatalog.unicornById(cur.save.selectedUnicorn),
+      GameCatalog.riderById(cur.save.selectedRider),
+      cur.draftRiderCustom,
+      nextU
+    )
+  }
+
+  fun rotateStudio(deltaDeg: Float) {
+    engine.studioYawDeg = (engine.studioYawDeg + deltaDeg) % 360f
+  }
+
+  fun setStudioZoom(zoom: Float) {
+    val clamped = zoom.coerceIn(0.7f, 1.75f)
+    engine.studioZoom = clamped
+    _uiState.update { it.copy(studioZoom = clamped) }
+  }
+
+  fun toggleStudioBeforeAfter() {
+    sound.playButton()
+    val next = !_uiState.value.studioShowBefore
+    engine.studioShowBefore = next
+    _uiState.update { it.copy(studioShowBefore = next) }
+  }
+
+  fun saveStudioCustomization() {
+    sound.playCoin()
+    val cur = _uiState.value
+    var nextSave = cur.save.copy(
+      riderCustom = cur.draftRiderCustom,
+      unicornCustom = cur.draftUnicornCustom
+    )
+    nextSave = nextSave.copy(achievements = evaluateAchievements(nextSave, hadCustomSave = true))
+    persistSave(nextSave)
+    engine.studioShowBefore = false
+    _uiState.update { it.copy(studioShowBefore = false) }
+  }
+
+  fun restoreStudioDefaults() {
+    sound.playButton()
+    val defR = RiderCustomization()
+    val defU = UnicornCustomization()
+    val cur = _uiState.value
+    _uiState.update { it.copy(draftRiderCustom = defR, draftUnicornCustom = defU, studioShowBefore = false) }
+    engine.studioShowBefore = false
+    engine.updateStudioPreview(
+      GameCatalog.unicornById(cur.save.selectedUnicorn),
+      GameCatalog.riderById(cur.save.selectedRider),
+      defR, defU
+    )
+  }
+
+  fun updatePlayerName(name: String) {
+    val clean = name.trim().take(22)
+    val save = _uiState.value.save
+    persistSave(save.copy(riderCustom = save.riderCustom.copy(customName = clean)))
+  }
+
+  // ---- Stable / Riders / Tracks ----
   fun selectOrUnlockUnicorn(id: String) {
     val u = GameCatalog.unicornById(id)
     val save = _uiState.value.save
@@ -104,16 +222,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       }
       save.trophies >= u.requiredTrophies && save.coins >= u.cost -> {
         sound.playCoin()
-        save.copy(
+        val s = save.copy(
           coins = save.coins - u.cost,
           unlockedUnicorns = save.unlockedUnicorns + id,
           selectedUnicorn = id
         )
+        s.copy(achievements = evaluateAchievements(s))
       }
       else -> return
     }
     persistSave(nextSave)
-    engine.showShowcase(u, GameCatalog.riderById(nextSave.selectedRider))
+    engine.showShowcase(u, GameCatalog.riderById(nextSave.selectedRider), nextSave.riderCustom, nextSave.unicornCustom)
   }
 
   fun selectOrUnlockRider(id: String) {
@@ -135,7 +254,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       else -> return
     }
     persistSave(nextSave)
-    engine.showShowcase(GameCatalog.unicornById(nextSave.selectedUnicorn), r)
+    engine.showShowcase(GameCatalog.unicornById(nextSave.selectedUnicorn), r, nextSave.riderCustom, nextSave.unicornCustom)
   }
 
   fun selectOrUnlockTrack(id: String, startImmediately: Boolean = false) {
@@ -148,52 +267,104 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       }
       save.trophies >= t.requiredTrophies && save.coins >= t.cost -> {
         sound.playCoin()
-        save.copy(
+        val s = save.copy(
           coins = save.coins - t.cost,
           unlockedTracks = save.unlockedTracks + id,
           selectedTrack = id
         )
+        s.copy(achievements = evaluateAchievements(s))
       }
       else -> return
     }
     persistSave(nextSave)
-    if (startImmediately && id in nextSave.unlockedTracks) {
-      startQuickRace(t)
-    }
+    if (startImmediately && id in nextSave.unlockedTracks) startQuickRace(t)
   }
 
+  // ---- 7-Attribute, Level 1-30 Unicorn Upgrade Center ----
   fun purchaseUpgrade(key: String) {
     val def = GameCatalog.upgrades.find { it.key == key } ?: return
     val save = _uiState.value.save
     val lvl = save.upgradeLevel(key)
     if (lvl >= def.maxLevel) return
-    val cost = def.baseCost + (lvl - 1) * def.stepCost
+    val cost = save.upgradeCost(def)
     if (save.coins < cost) return
 
     sound.playCoin()
-    val nextSave = when (key) {
+    val updated = when (key) {
       "speed" -> save.copy(coins = save.coins - cost, upgradeSpeed = lvl + 1)
       "acceleration" -> save.copy(coins = save.coins - cost, upgradeAcceleration = lvl + 1)
       "stamina" -> save.copy(coins = save.coins - cost, upgradeStamina = lvl + 1)
+      "recovery" -> save.copy(coins = save.coins - cost, upgradeRecovery = lvl + 1)
       "boost" -> save.copy(coins = save.coins - cost, upgradeBoost = lvl + 1)
+      "agility" -> save.copy(coins = save.coins - cost, upgradeAgility = lvl + 1)
+      "flight" -> save.copy(coins = save.coins - cost, upgradeFlight = lvl + 1)
       else -> save
     }
-    persistSave(nextSave)
+    persistSave(updated.copy(achievements = evaluateAchievements(updated)))
   }
 
+  // ---- Royal Tournament ----
   fun startTournament(cup: TournamentDef) {
     val save = _uiState.value.save
     if (save.trophies < cup.requiredTrophies) return
     sound.playButton()
     val tourn = ActiveTournament(cup, roundIndex = 0, points = 0)
     val firstTrack = GameCatalog.trackById(cup.rounds.first())
-    _uiState.update { it.copy(activeTournament = tourn) }
+    _uiState.update { it.copy(activeTournament = tourn, activeElimination = null) }
     launchRace(firstTrack, aiScale = 1.0f)
   }
 
+  // ---- Royal Elimination Championship (3 rounds, 6->5->4->3, NO 4th race) ----
+  fun toggleEliminationTrackSelection(trackId: String) {
+    val cur = _uiState.value.selectedEliminationTrackIds.toMutableList()
+    if (trackId in cur) {
+      if (cur.size > 1) cur.remove(trackId)
+    } else if (cur.size < EliminationLogic.TOTAL_ROUNDS) {
+      cur.add(trackId)
+    } else {
+      cur.removeAt(0)
+      cur.add(trackId)
+    }
+    sound.playButton()
+    _uiState.update { it.copy(selectedEliminationTrackIds = cur) }
+  }
+
+  fun randomizeEliminationTracks() {
+    sound.playButton()
+    val picked = GameCatalog.tracks.shuffled().take(EliminationLogic.TOTAL_ROUNDS).map { it.id }
+    _uiState.update { it.copy(selectedEliminationTrackIds = picked) }
+  }
+
+  fun startEliminationChampionship() {
+    sound.playButton()
+    val state = _uiState.value
+    val save = state.save
+    val tracks = state.selectedEliminationTrackIds.map { GameCatalog.trackById(it) }
+    val champ = EliminationLogic.createChampionship(
+      tracks = tracks,
+      playerUnicorn = GameCatalog.unicornById(save.selectedUnicorn),
+      playerRider = GameCatalog.riderById(save.selectedRider),
+      playerCustomName = save.riderCustom.customName
+    )
+    _uiState.update { it.copy(activeTournament = null, activeElimination = champ) }
+    launchRace(champ.tracks.first(), aiScale = 1.0f, elimination = champ)
+  }
+
+  fun proceedFromEliminationRound() {
+    sound.playButton()
+    val champ = _uiState.value.activeElimination ?: return
+    if (champ.isComplete) {
+      _uiState.update { it.copy(screen = GameScreen.CHAMPIONSHIP_RESULTS) }
+    } else {
+      val nextTrack = champ.tracks[champ.currentRound - 1]
+      launchRace(nextTrack, aiScale = 1.0f + (champ.currentRound - 1) * 0.04f, elimination = champ)
+    }
+  }
+
+  // ---- Quick Race / Controls ----
   fun startQuickRace(track: TrackDef = GameCatalog.trackById(_uiState.value.save.selectedTrack)) {
     sound.playButton()
-    _uiState.update { it.copy(activeTournament = null) }
+    _uiState.update { it.copy(activeTournament = null, activeElimination = null) }
     launchRace(track, aiScale = 1.0f)
   }
 
@@ -201,7 +372,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     sound.playButton()
     val state = _uiState.value
     val scale = state.activeTournament?.let { 1f + it.roundIndex * 0.04f } ?: 1f
-    launchRace(state.activeTrack, scale)
+    launchRace(state.activeTrack, scale, state.activeElimination)
   }
 
   fun nextRaceFromResults() {
@@ -228,28 +399,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  private fun launchRace(track: TrackDef, aiScale: Float) {
+  private fun launchRace(
+    track: TrackDef,
+    aiScale: Float,
+    elimination: EliminationChampionshipState? = null
+  ) {
     countdownJob?.cancel()
     val save = _uiState.value.save
-    engine.prepareRace(track, save, aiScale)
+    val activeRoster = elimination?.let { EliminationLogic.activeCompetitors(it) }
+    engine.prepareRace(track, save, aiScale, activeRoster)
     _uiState.update {
       it.copy(
         screen = GameScreen.COUNTDOWN,
         activeTrack = track,
         countdownText = "3",
-        hud = HudSnapshot(isWinged = GameCatalog.unicornById(save.selectedUnicorn).winged)
+        hud = HudSnapshot(
+          totalRacers = activeRoster?.size ?: 6,
+          isWinged = GameCatalog.unicornById(save.selectedUnicorn).winged
+        )
       )
     }
 
     countdownJob = viewModelScope.launch {
-      sound.playCountdown(false)
-      delay(800)
+      sound.playCountdown(false); delay(780)
       _uiState.update { it.copy(countdownText = "2") }
-      sound.playCountdown(false)
-      delay(800)
+      sound.playCountdown(false); delay(780)
       _uiState.update { it.copy(countdownText = "1") }
-      sound.playCountdown(false)
-      delay(800)
+      sound.playCountdown(false); delay(780)
       _uiState.update { it.copy(countdownText = "GALLOP!", screen = GameScreen.RACING) }
       sound.playCountdown(true)
       engine.beginRacing()
@@ -271,7 +447,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun quitToMenu() {
-    _uiState.update { it.copy(activeTournament = null) }
+    _uiState.update { it.copy(activeTournament = null, activeElimination = null) }
     navigateTo(GameScreen.MENU)
   }
 
@@ -302,8 +478,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       sound.musicEnabled = fresh.musicEnabled
       sound.sfxEnabled = fresh.sfxEnabled
       engine.applyQuality(fresh.graphicsQuality, fresh.cameraShakeEnabled)
-      engine.showShowcase(GameCatalog.unicorns.first(), GameCatalog.riders.first())
-      _uiState.update { it.copy(save = fresh, screen = GameScreen.MENU, activeTournament = null) }
+      engine.showShowcase(GameCatalog.unicorns.first(), GameCatalog.riders.first(), fresh.riderCustom, fresh.unicornCustom)
+      _uiState.update {
+        it.copy(
+          save = fresh,
+          draftRiderCustom = fresh.riderCustom,
+          draftUnicornCustom = fresh.unicornCustom,
+          screen = GameScreen.MENU,
+          activeTournament = null,
+          activeElimination = null
+        )
+      }
     }
   }
 
@@ -313,17 +498,69 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val track = state.activeTrack
     val rider = GameCatalog.riderById(save.selectedRider)
 
-    val basePrize = track.rewardCoins.getOrElse(raw.rank - 1) { 25 }
+    val basePrize = track.rewardCoins.getOrElse(raw.rank - 1) { 35 }
     val coinMult = if (rider.id == "sofia") 1.1f else 1.0f
     var totalCoins = ((basePrize + raw.collectedTrackCoins) * coinMult).toInt()
     var trophiesEarned = if (raw.rank == 1) 1 else 0
+    val xpEarned = 110 + (7 - raw.rank).coerceAtLeast(1) * 35
 
     val updatedTimes = save.bestTimes.toMutableMap()
     val prevBest = updatedTimes[track.id]
-    if (prevBest == null || raw.completionTime < prevBest) {
-      updatedTimes[track.id] = raw.completionTime
+    if (prevBest == null || raw.completionTime < prevBest) updatedTimes[track.id] = raw.completionTime
+
+    val updatedUniXp = save.unicornXp.toMutableMap()
+    updatedUniXp[save.selectedUnicorn] = (updatedUniXp[save.selectedUnicorn] ?: 0) + xpEarned
+
+    // Elimination Championship mode handling
+    val elim = state.activeElimination
+    if (elim != null) {
+      val updatedElim = EliminationLogic.applyRoundResults(elim, raw.finisherEntries)
+      var gold = save.goldMedals
+      var silver = save.silverMedals
+      var bronze = save.bronzeMedals
+      var champWins = save.championshipWins
+
+      if (updatedElim.isComplete) {
+        totalCoins += updatedElim.bonusCoins
+        val podiumIdx = updatedElim.finalPodium.indexOfFirst { it.isPlayer }
+        when (podiumIdx) {
+          0 -> { gold++; champWins++; trophiesEarned += 2 }
+          1 -> { silver++; trophiesEarned += 1 }
+          2 -> { bronze++ }
+        }
+      }
+
+      var nextSave = save.copy(
+        coins = save.coins + totalCoins,
+        trophies = save.trophies + trophiesEarned,
+        goldMedals = gold,
+        silverMedals = silver,
+        bronzeMedals = bronze,
+        racesCompleted = save.racesCompleted + 1,
+        racesWon = save.racesWon + (if (raw.rank == 1) 1 else 0),
+        totalXp = save.totalXp + xpEarned,
+        unicornXp = updatedUniXp,
+        championshipWins = champWins,
+        bestTimes = updatedTimes
+      )
+      nextSave = nextSave.copy(achievements = evaluateAchievements(nextSave))
+      persistSave(nextSave)
+
+      viewModelScope.launch {
+        _uiState.update {
+          it.copy(
+            screen = GameScreen.FINISHED,
+            activeElimination = updatedElim,
+            raceResult = raw.copy(totalCoinsEarned = totalCoins, trophiesEarned = trophiesEarned, xpEarned = xpEarned)
+          )
+        }
+        delay(1400)
+        _uiState.update { it.copy(screen = GameScreen.ELIMINATION_ROUND_RESULT) }
+      }
+      return
     }
 
+    // Standard Quick Race or Royal Tournament handling
     var tournNote = ""
     var hasNextStage = false
     var updatedTourn = state.activeTournament
@@ -348,28 +585,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
 
-    val nextSave = save.copy(
+    var nextSave = save.copy(
       coins = save.coins + totalCoins,
       trophies = save.trophies + trophiesEarned,
       racesCompleted = save.racesCompleted + 1,
       racesWon = save.racesWon + (if (raw.rank == 1) 1 else 0),
+      totalXp = save.totalXp + xpEarned,
+      unicornXp = updatedUniXp,
       completedTournaments = completedCups,
       bestTimes = updatedTimes
     )
+    nextSave = nextSave.copy(achievements = evaluateAchievements(nextSave))
     persistSave(nextSave)
 
     val finalResult = raw.copy(
       totalCoinsEarned = totalCoins,
       trophiesEarned = trophiesEarned,
+      xpEarned = xpEarned,
       tournamentNote = tournNote,
       hasNextTournamentStage = hasNextStage
     )
 
     viewModelScope.launch {
       _uiState.update { it.copy(screen = GameScreen.FINISHED, activeTournament = updatedTourn, raceResult = finalResult) }
-      delay(1500)
+      delay(1400)
       _uiState.update { it.copy(screen = GameScreen.RESULTS) }
     }
+  }
+
+  private fun evaluateAchievements(save: PlayerSaveState, hadCustomSave: Boolean = false): Set<String> {
+    val out = GameCatalog.migrateAchievementIds(save.achievements).toMutableSet()
+    if (save.racesCompleted >= 1) out.add("first_race")
+    if (save.racesWon >= 1) out.add("first_win")
+    if (save.racesWon >= 5) out.add("five_wins")
+    val hasWinged = save.unlockedUnicorns.any { GameCatalog.unicornById(it).winged }
+    if (hasWinged) out.add("winged_owner")
+    if (hadCustomSave) out.add("studio_artist")
+    if (save.averageUpgradeLevel() >= 5) out.add("upgrade_pro")
+    if (save.championshipWins >= 1) out.add("champ_winner")
+    if (save.unlockedTracks.size >= 6) out.add("all_tracks")
+    return out
   }
 
   private fun persistSave(next: PlayerSaveState) {
@@ -379,6 +634,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   override fun onCleared() {
     super.onCleared()
-    sound.stopMusic()
+    sound.release()
   }
 }

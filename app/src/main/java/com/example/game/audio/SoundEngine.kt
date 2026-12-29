@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -15,6 +16,11 @@ import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
+/**
+ * Low-overhead PCM synthesizer backed by reusable AudioTrack instances:
+ * - One cached MODE_STATIC AudioTrack per SFX clip (no per-play allocation or Thread.sleep)
+ * - One persistent MODE_STREAM AudioTrack for the background melody loop
+ */
 class SoundEngine {
   private val sampleRate = 22050
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -22,8 +28,17 @@ class SoundEngine {
   @Volatile var musicEnabled: Boolean = true
   @Volatile var sfxEnabled: Boolean = true
   @Volatile var mutedAll: Boolean = false
+  @Volatile private var released: Boolean = false
 
   private var musicJob: Job? = null
+  private var musicTrack: AudioTrack? = null
+  private val musicLock = Any()
+
+  private val sfxLock = Any()
+  private val sfxTracks = HashMap<SfxId, AudioTrack>(10)
+
+  private enum class SfxId { BUTTON, COIN, HOOF, BOOST, FLIGHT, COUNTDOWN, GO, BUMP, VICTORY }
+
   private val melodyFreqs = floatArrayOf(
     523.25f, 659.25f, 783.99f, 1046.5f, 783.99f, 659.25f,
     587.33f, 698.46f, 880.0f, 1174.66f, 880.0f, 698.46f,
@@ -48,19 +63,41 @@ class SoundEngine {
     )
   }
 
+  private val musicGapPcm by lazy { ShortArray((sampleRate * 0.06f).toInt().coerceAtLeast(1)) }
+  private val melodyNotesPcm by lazy { Array(melodyFreqs.size) { idx -> synthTone(melodyFreqs[idx], 0.28f, 0.07f) } }
+
   fun startMusic() {
-    if (musicJob?.isActive == true) return
+    if (released || musicJob?.isActive == true) return
     musicJob = scope.launch {
       var step = 0
-      while (isActive) {
+      while (isActive && !released) {
         if (musicEnabled && !mutedAll) {
-          val freq = melodyFreqs[step % melodyFreqs.size]
-          val pcm = synthTone(freq, 0.28f, 0.07f)
-          playBufferBlocking(pcm)
-          step++
-          delay(60)
+          val track = getOrCreateMusicTrack()
+          if (track != null) {
+            val note = melodyNotesPcm[step % melodyNotesPcm.size]
+            synchronized(musicLock) {
+              runCatching {
+                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+                track.write(note, 0, note.size)
+                track.write(musicGapPcm, 0, musicGapPcm.size)
+              }
+            }
+            step++
+          } else {
+            delay(250)
+          }
         } else {
-          delay(250)
+          synchronized(musicLock) {
+            runCatching {
+              musicTrack?.let {
+                if (it.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                  it.pause()
+                  it.flush()
+                }
+              }
+            }
+          }
+          delay(220)
         }
       }
     }
@@ -69,23 +106,72 @@ class SoundEngine {
   fun stopMusic() {
     musicJob?.cancel()
     musicJob = null
+    synchronized(musicLock) {
+      runCatching {
+        musicTrack?.let {
+          if (it.playState == AudioTrack.PLAYSTATE_PLAYING) {
+            it.pause()
+            it.flush()
+          }
+        }
+      }
+    }
   }
 
-  fun playButton() = playAsync(bufButton)
-  fun playCoin() = playAsync(bufCoin)
-  fun playHoofbeat() = playAsync(bufHoof)
-  fun playBoost() = playAsync(bufBoost)
-  fun playFlightStart() = playAsync(bufFlight)
-  fun playCountdown(isGo: Boolean) = playAsync(if (isGo) bufGo else bufCountdown)
-  fun playBump() = playAsync(bufBump)
-  fun playVictory() = playAsync(bufVictory)
+  fun playButton() = playSfx(SfxId.BUTTON, bufButton)
+  fun playCoin() = playSfx(SfxId.COIN, bufCoin)
+  fun playHoofbeat() = playSfx(SfxId.HOOF, bufHoof)
+  fun playBoost() = playSfx(SfxId.BOOST, bufBoost)
+  fun playFlightStart() = playSfx(SfxId.FLIGHT, bufFlight)
+  fun playCountdown(isGo: Boolean) = if (isGo) playSfx(SfxId.GO, bufGo) else playSfx(SfxId.COUNTDOWN, bufCountdown)
+  fun playBump() = playSfx(SfxId.BUMP, bufBump)
+  fun playVictory() = playSfx(SfxId.VICTORY, bufVictory)
 
-  private fun playAsync(pcm: ShortArray) {
-    if (!sfxEnabled || mutedAll) return
-    scope.launch { playBufferBlocking(pcm) }
+  fun release() {
+    released = true
+    stopMusic()
+    synchronized(musicLock) {
+      runCatching {
+        musicTrack?.stop()
+        musicTrack?.release()
+      }
+      musicTrack = null
+    }
+    synchronized(sfxLock) {
+      for (track in sfxTracks.values) {
+        runCatching {
+          track.stop()
+          track.release()
+        }
+      }
+      sfxTracks.clear()
+    }
+    scope.cancel()
   }
 
-  private fun playBufferBlocking(pcm: ShortArray) {
+  private fun playSfx(id: SfxId, pcm: ShortArray) {
+    if (released || !sfxEnabled || mutedAll) return
+    scope.launch {
+      if (released || !sfxEnabled || mutedAll) return@launch
+      synchronized(sfxLock) {
+        val track = getOrCreateStaticTrack(id, pcm) ?: return@synchronized
+        runCatching {
+          if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+            track.stop()
+          }
+          track.reloadStaticData()
+          track.play()
+        }
+      }
+    }
+  }
+
+  private fun getOrCreateStaticTrack(id: SfxId, pcm: ShortArray): AudioTrack? {
+    sfxTracks[id]?.let { existing ->
+      if (existing.state == AudioTrack.STATE_INITIALIZED) return existing
+      runCatching { existing.release() }
+      sfxTracks.remove(id)
+    }
     val track = runCatching {
       AudioTrack.Builder()
         .setAudioAttributes(
@@ -104,19 +190,53 @@ class SoundEngine {
         .setBufferSizeInBytes(pcm.size * 2)
         .setTransferMode(AudioTrack.MODE_STATIC)
         .build()
-    }.getOrNull() ?: return
+        .also { it.write(pcm, 0, pcm.size) }
+    }.getOrNull() ?: return null
+    if (track.state != AudioTrack.STATE_INITIALIZED) {
+      runCatching { track.release() }
+      return null
+    }
+    sfxTracks[id] = track
+    return track
+  }
 
-    try {
-      track.write(pcm, 0, pcm.size)
-      track.play()
-      val ms = ((pcm.size.toFloat() / sampleRate) * 1000f).toLong() + 20L
-      Thread.sleep(ms)
-    } catch (_: Throwable) {
-    } finally {
-      runCatching {
-        track.stop()
-        track.release()
+  private fun getOrCreateMusicTrack(): AudioTrack? {
+    synchronized(musicLock) {
+      musicTrack?.let { existing ->
+        if (existing.state == AudioTrack.STATE_INITIALIZED) return existing
+        runCatching { existing.release() }
+        musicTrack = null
       }
+      val minBuf = AudioTrack.getMinBufferSize(
+        sampleRate,
+        AudioFormat.CHANNEL_OUT_MONO,
+        AudioFormat.ENCODING_PCM_16BIT
+      ).coerceAtLeast(sampleRate / 2)
+      val created = runCatching {
+        AudioTrack.Builder()
+          .setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_GAME)
+              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+              .build()
+          )
+          .setAudioFormat(
+            AudioFormat.Builder()
+              .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+              .setSampleRate(sampleRate)
+              .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+              .build()
+          )
+          .setBufferSizeInBytes(minBuf * 2)
+          .setTransferMode(AudioTrack.MODE_STREAM)
+          .build()
+      }.getOrNull() ?: return null
+      if (created.state != AudioTrack.STATE_INITIALIZED) {
+        runCatching { created.release() }
+        return null
+      }
+      musicTrack = created
+      return created
     }
   }
 

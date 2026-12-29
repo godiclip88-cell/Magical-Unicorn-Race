@@ -27,12 +27,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Landscape
+import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -85,15 +89,8 @@ fun LoadingScreen(progress: Float) {
     contentAlignment = Alignment.Center
   ) {
     RoyalCard(modifier = Modifier.widthIn(max = 380.dp)) {
-      Column(
-        modifier = Modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-      ) {
-        Surface(
-          shape = CircleShape,
-          border = BorderStroke(4.dp, GoldenLight),
-          modifier = Modifier.size(124.dp)
-        ) {
+      Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(shape = CircleShape, border = BorderStroke(4.dp, GoldenLight), modifier = Modifier.size(124.dp)) {
           Image(
             painter = painterResource(R.drawable.hero_unicorn_1),
             contentDescription = "Unicorn Royal Racing Crest",
@@ -102,27 +99,13 @@ fun LoadingScreen(progress: Float) {
           )
         }
         Spacer(Modifier.height(14.dp))
-        Text(
-          text = "Unicorn Royal Racing",
-          style = MaterialTheme.typography.headlineSmall,
-          fontWeight = FontWeight.Black,
-          color = RoyalPurple,
-          textAlign = TextAlign.Center
-        )
+        Text("Unicorn Royal Racing", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = RoyalPurple, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(
-          text = "Saddling magical steeds & polishing golden horns...",
-          style = MaterialTheme.typography.bodyMedium,
-          color = DeepPlum.copy(alpha = 0.8f),
-          textAlign = TextAlign.Center
-        )
+        Text("Loading v2.0 realms, PBR lighting & 10 grand tracks...", style = MaterialTheme.typography.bodyMedium, color = DeepPlum.copy(alpha = 0.8f), textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
         LinearProgressIndicator(
           progress = { progress },
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(12.dp)
-            .clip(RoundedCornerShape(999.dp)),
+          modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(999.dp)),
           color = RoyalPurple,
           trackColor = GoldenLight.copy(alpha = 0.35f)
         )
@@ -142,26 +125,13 @@ fun MainMenuScreen(
   val selectedTrack = GameCatalog.trackById(uiState.save.selectedTrack)
 
   Box(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(14.dp),
+    modifier = Modifier.fillMaxSize().padding(12.dp),
     contentAlignment = Alignment.BottomCenter
   ) {
-    RoyalCard(
-      modifier = Modifier
-        .widthIn(max = 560.dp)
-        .fillMaxWidth()
-    ) {
-      Column(modifier = Modifier.padding(16.dp)) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-          Surface(
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(3.dp, GoldenLight),
-            modifier = Modifier.size(74.dp)
-          ) {
+    RoyalCard(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Surface(shape = RoundedCornerShape(18.dp), border = BorderStroke(3.dp, GoldenLight), modifier = Modifier.size(66.dp)) {
             Image(
               painter = painterResource(R.drawable.hero_unicorn_2),
               contentDescription = "Princess Rider and Winged Unicorn",
@@ -170,133 +140,93 @@ fun MainMenuScreen(
             )
           }
           Column(modifier = Modifier.weight(1f)) {
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = GoldenLight.copy(alpha = 0.45f),
-              border = BorderStroke(1.dp, GoldenLight)
-            ) {
+            Surface(shape = RoundedCornerShape(999.dp), color = GoldenLight.copy(alpha = 0.45f), border = BorderStroke(1.dp, GoldenLight)) {
               Text(
-                text = "Royal Fantasy Derby",
-                fontSize = 11.sp,
+                text = "Royal Edition v2.0 • 10 Tracks",
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = DeepPlum,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
               )
             }
-            Spacer(Modifier.height(4.dp))
+            Text("Unicorn Royal Racing", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = RoyalPurple)
             Text(
-              text = "Unicorn Royal Racing",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Black,
-              color = RoyalPurple
-            )
-            Text(
-              text = "${selectedUnicorn.name}${if (selectedUnicorn.winged) " (Winged)" else ""} • ${selectedRider.name}",
-              fontSize = 13.sp,
+              text = "${selectedUnicorn.name} (Lv ${uiState.save.unicornLevel(selectedUnicorn.id)}) • ${uiState.save.riderCustom.customName.ifBlank { selectedRider.name }}",
+              fontSize = 12.sp,
               fontWeight = FontWeight.Bold,
               color = DeepPlum
             )
-            Text(
-              text = "Track: ${selectedTrack.name}",
-              fontSize = 12.sp,
-              color = DeepPlum.copy(alpha = 0.78f)
-            )
+            Text("Track: ${selectedTrack.name} (${selectedTrack.length.toInt()}m)", fontSize = 11.sp, color = DeepPlum.copy(alpha = 0.78f))
           }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        RoyalGradientButton(
-          onClick = onPlay,
-          isPrimary = true,
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("play_race_button"),
-          contentPadding = PaddingValues(vertical = 14.dp)
-        ) {
-          Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("GALLOP & RACE!", fontWeight = FontWeight.Black, fontSize = 17.sp)
-        }
-
-        Spacer(Modifier.height(10.dp))
-
+        // Primary CTA Row: Quick Race + Royal Elimination Championship
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           RoyalGradientButton(
-            onClick = { onNavigate(GameScreen.UNICORNS) },
-            isPrimary = false,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("nav_unicorns_button")
+            onClick = onPlay,
+            isPrimary = true,
+            modifier = Modifier.weight(1.25f).testTag("play_race_button"),
+            contentPadding = PaddingValues(vertical = 12.dp)
           ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Unicorns", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("RACE NOW", fontWeight = FontWeight.Black, fontSize = 14.sp)
           }
           RoyalGradientButton(
-            onClick = { onNavigate(GameScreen.RIDERS) },
-            isPrimary = false,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("nav_riders_button")
-          ) {
-            Icon(Icons.Filled.Face, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Riders", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          }
-          RoyalGradientButton(
-            onClick = { onNavigate(GameScreen.TRACKS) },
-            isPrimary = false,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("nav_tracks_button")
-          ) {
-            Icon(Icons.Filled.Landscape, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Tracks", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          RoyalGradientButton(
-            onClick = { onNavigate(GameScreen.TOURNAMENT) },
+            onClick = { onNavigate(GameScreen.ELIMINATION_SETUP) },
             isPrimary = false,
             isGold = true,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("nav_tournament_button")
+            modifier = Modifier.weight(1.1f).testTag("nav_elimination_button"),
+            contentPadding = PaddingValues(vertical = 12.dp)
           ) {
-            Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.MilitaryTech, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Tournament", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Elimination", fontWeight = FontWeight.Black, fontSize = 13.sp)
           }
-          RoyalGradientButton(
-            onClick = { onNavigate(GameScreen.UPGRADES) },
-            isPrimary = false,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("nav_upgrades_button")
-          ) {
-            Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Upgrades", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          }
-          RoyalGradientButton(
-            onClick = { onNavigate(GameScreen.SETTINGS) },
-            isPrimary = false,
-            modifier = Modifier
-              .weight(1f)
-              .testTag("nav_settings_button")
-          ) {
-            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Settings", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          }
+        }
+
+        // Row 2: Stable, Riders, Character Studio
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          MenuMiniBtn("Unicorns", Icons.Filled.AutoAwesome, "nav_unicorns_button", Modifier.weight(1f)) { onNavigate(GameScreen.UNICORNS) }
+          MenuMiniBtn("Riders", Icons.Filled.Face, "nav_riders_button", Modifier.weight(1f)) { onNavigate(GameScreen.RIDERS) }
+          MenuMiniBtn("Studio", Icons.Filled.Brush, "nav_studio_button", Modifier.weight(1f)) { onNavigate(GameScreen.CHARACTER_STUDIO) }
+        }
+
+        // Row 3: Tracks, Upgrades, Tournament
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          MenuMiniBtn("10 Tracks", Icons.Filled.Landscape, "nav_tracks_button", Modifier.weight(1f)) { onNavigate(GameScreen.TRACKS) }
+          MenuMiniBtn("Upgrades", Icons.Filled.Bolt, "nav_upgrades_button", Modifier.weight(1f)) { onNavigate(GameScreen.UPGRADES) }
+          MenuMiniBtn("Cups", Icons.Filled.EmojiEvents, "nav_tournament_button", Modifier.weight(1f)) { onNavigate(GameScreen.TOURNAMENT) }
+        }
+
+        // Row 4: Trophy Room, Profile, Settings
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          MenuMiniBtn("Trophies", Icons.Filled.WorkspacePremium, "nav_trophy_room_button", Modifier.weight(1f)) { onNavigate(GameScreen.TROPHY_ROOM) }
+          MenuMiniBtn("Profile", Icons.Filled.Person, "nav_profile_button", Modifier.weight(1f)) { onNavigate(GameScreen.PLAYER_PROFILE) }
+          MenuMiniBtn("Settings", Icons.Filled.Settings, "nav_settings_button", Modifier.weight(1f)) { onNavigate(GameScreen.SETTINGS) }
         }
       }
     }
+  }
+}
+
+@Composable
+private fun MenuMiniBtn(
+  label: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  testTag: String,
+  modifier: Modifier,
+  onClick: () -> Unit
+) {
+  RoyalGradientButton(
+    onClick = onClick,
+    isPrimary = false,
+    modifier = modifier.testTag(testTag),
+    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp)
+  ) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+    Spacer(Modifier.width(4.dp))
+    Text(label, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
   }
 }
 
@@ -312,7 +242,7 @@ fun UnicornSelectionScreen(
   Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
     RoyalCard(modifier = Modifier.widthIn(max = 780.dp).fillMaxSize()) {
       Column(modifier = Modifier.padding(16.dp)) {
-        SubScreenHeader("Royal Stables • Unicorns", onBack)
+        SubScreenHeader("Unicorn Stable", onBack)
         LazyVerticalGrid(
           columns = GridCells.Adaptive(minSize = 230.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -324,41 +254,43 @@ fun UnicornSelectionScreen(
             val selected = save.selectedUnicorn == u.id
             val canTrophy = save.trophies >= u.requiredTrophies
             val canAfford = save.coins >= u.cost
+            val lvl = save.unicornLevel(u.id)
+            val xp = (save.unicornXp[u.id] ?: 0) % 120
 
             RoyalCard(highlighted = selected || u.winged) {
-              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                  Surface(
-                    shape = CircleShape,
-                    color = Color(u.maneColor),
-                    border = BorderStroke(2.5.dp, GoldenLight),
-                    modifier = Modifier.size(40.dp)
-                  ) {
+                  Surface(shape = CircleShape, color = Color(u.maneColor), border = BorderStroke(2.5.dp, GoldenLight), modifier = Modifier.size(40.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                      Icon(
-                        imageVector = if (u.winged) Icons.Filled.AutoAwesome else Icons.Filled.DirectionsRun,
-                        contentDescription = null,
-                        tint = PearlWhite,
-                        modifier = Modifier.size(20.dp)
-                      )
+                      Icon(if (u.winged) Icons.Filled.AutoAwesome else Icons.Filled.DirectionsRun, contentDescription = null, tint = PearlWhite, modifier = Modifier.size(20.dp))
                     }
                   }
-                  Column {
+                  Column(modifier = Modifier.weight(1f)) {
                     Text(u.name, fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 15.sp)
-                    Text(u.tier, fontWeight = FontWeight.Bold, color = DeepPlum.copy(alpha = 0.72f), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                      Surface(shape = RoundedCornerShape(6.dp), color = Color(u.rarity.badgeColorHex)) {
+                        Text(u.rarity.label, fontSize = 9.sp, fontWeight = FontWeight.Black, color = PearlWhite, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                      }
+                      Text("Lv $lvl/30", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DeepPlum)
+                    }
                   }
                 }
-                Text(u.description, fontSize = 12.sp, color = DeepPlum.copy(alpha = 0.85f), lineHeight = 16.sp)
+                LinearProgressIndicator(
+                  progress = { xp / 120f },
+                  modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                  color = RoyalPurple,
+                  trackColor = GoldenLight.copy(alpha = 0.3f)
+                )
+                Text(u.description, fontSize = 11.sp, color = DeepPlum.copy(alpha = 0.85f), lineHeight = 15.sp)
                 Surface(shape = RoundedCornerShape(10.dp), color = SkyBlue.copy(alpha = 0.35f)) {
                   Text(
-                    text = "Speed ${u.stats.maxSpeed.toInt()} • Stamina ${u.stats.stamina.toInt()} • Boost x${"%.2f".format(u.stats.boostPower)}",
-                    fontSize = 11.sp,
+                    text = "Spd ${u.stats.maxSpeed.toInt()} • Stm ${u.stats.stamina.toInt()} • Agi ${"%.2f".format(u.stats.agility)} • Bst x${"%.2f".format(u.stats.boostPower)}",
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = DeepPlum,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                   )
                 }
-
                 RoyalGradientButton(
                   onClick = { onSelectOrUnlock(u.id) },
                   enabled = selected || unlocked || (canTrophy && canAfford),
@@ -372,7 +304,7 @@ fun UnicornSelectionScreen(
                     !canTrophy -> "Needs ${u.requiredTrophies} Trophies"
                     else -> "Unlock ${u.cost} Coins"
                   }
-                  Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                  Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                 }
               }
             }
@@ -410,12 +342,7 @@ fun RiderSelectionScreen(
             RoyalCard(highlighted = selected) {
               Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                  Surface(
-                    shape = CircleShape,
-                    color = Color(r.dressColor),
-                    border = BorderStroke(2.5.dp, GoldenLight),
-                    modifier = Modifier.size(40.dp)
-                  ) {
+                  Surface(shape = CircleShape, color = Color(r.dressColor), border = BorderStroke(2.5.dp, GoldenLight), modifier = Modifier.size(40.dp)) {
                     Box(contentAlignment = Alignment.Center) {
                       Icon(Icons.Filled.Face, contentDescription = null, tint = PearlWhite, modifier = Modifier.size(20.dp))
                     }
@@ -427,15 +354,8 @@ fun RiderSelectionScreen(
                 }
                 Text(r.description, fontSize = 12.sp, color = DeepPlum.copy(alpha = 0.85f), lineHeight = 16.sp)
                 Surface(shape = RoundedCornerShape(10.dp), color = SkyBlue.copy(alpha = 0.35f)) {
-                  Text(
-                    text = "Perk: ${r.perkLabel}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DeepPlum,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                  )
+                  Text("Perk: ${r.perkLabel}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DeepPlum, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
                 }
-
                 RoyalGradientButton(
                   onClick = { onSelectOrUnlock(r.id) },
                   enabled = selected || unlocked || canAfford,
@@ -471,7 +391,7 @@ fun TrackSelectionScreen(
   Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
     RoyalCard(modifier = Modifier.widthIn(max = 780.dp).fillMaxSize()) {
       Column(modifier = Modifier.padding(16.dp)) {
-        SubScreenHeader("Magical Racing Realms", onBack)
+        SubScreenHeader("10 Magical Racing Tracks (3x)", onBack)
         LazyVerticalGrid(
           columns = GridCells.Adaptive(minSize = 240.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -486,20 +406,24 @@ fun TrackSelectionScreen(
             val canAfford = save.coins >= t.cost
 
             RoyalCard(highlighted = selected) {
-              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(t.name, fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 16.sp)
-                Text("${t.difficulty} • 1st Prize: ${t.rewardCoins.first()} Coins", fontWeight = FontWeight.Bold, color = DeepPlum.copy(alpha = 0.72f), fontSize = 12.sp)
-                Text(t.description, fontSize = 12.sp, color = DeepPlum.copy(alpha = 0.85f), lineHeight = 16.sp)
+              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                  Text("${t.number}. ${t.name}", fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                  Surface(shape = RoundedCornerShape(6.dp), color = Color(t.accentColor)) {
+                    Text("${t.length.toInt()}m", fontSize = 10.sp, fontWeight = FontWeight.Black, color = PearlWhite, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                  }
+                }
+                Text("${t.difficulty} • 1st Prize: ${t.rewardCoins.first()} Coins", fontWeight = FontWeight.Bold, color = DeepPlum.copy(alpha = 0.72f), fontSize = 11.sp)
+                Text(t.description, fontSize = 11.sp, color = DeepPlum.copy(alpha = 0.85f), lineHeight = 15.sp)
                 Surface(shape = RoundedCornerShape(10.dp), color = SkyBlue.copy(alpha = 0.35f)) {
                   Text(
-                    text = best?.let { rec -> "Best Time: ${formatRaceTime(rec)}" } ?: "No race record yet",
-                    fontSize = 11.sp,
+                    text = best?.let { rec -> "Best Time: ${formatRaceTime(rec)}" } ?: "No record yet • 3 Checkpoints",
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = DeepPlum,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                   )
                 }
-
                 RoyalGradientButton(
                   onClick = { onSelectOrUnlock(t.id, unlocked) },
                   enabled = unlocked || (canTrophy && canAfford),
@@ -513,7 +437,7 @@ fun TrackSelectionScreen(
                     !canTrophy -> "Needs ${t.requiredTrophies} Trophies"
                     else -> "Unlock ${t.cost} Coins"
                   }
-                  Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                  Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                 }
               }
             }
@@ -534,9 +458,16 @@ fun UpgradesScreen(
   val save = uiState.save
 
   Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
-    RoyalCard(modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+    RoyalCard(modifier = Modifier.widthIn(max = 780.dp).fillMaxSize()) {
       Column(modifier = Modifier.padding(16.dp)) {
-        SubScreenHeader("Unicorn Training & Upgrades", onBack)
+        SubScreenHeader("Unicorn Upgrade Center (Lv 1-30)", onBack)
+        Text(
+          text = "Avg Power Level: ${save.averageUpgradeLevel()}/30 • ${GameCatalog.skillUnlockForLevel(save.averageUpgradeLevel())}",
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          color = DeepPlum,
+          modifier = Modifier.padding(bottom = 8.dp)
+        )
         LazyVerticalGrid(
           columns = GridCells.Adaptive(minSize = 250.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -546,24 +477,37 @@ fun UpgradesScreen(
           items(GameCatalog.upgrades, key = { it.key }) { upg ->
             val lvl = save.upgradeLevel(upg.key)
             val isMax = lvl >= upg.maxLevel
-            val cost = upg.baseCost + (lvl - 1) * upg.stepCost
+            val cost = save.upgradeCost(upg)
             val canAfford = save.coins >= cost
+            val nextBonusPct = when (upg.key) {
+              "speed" -> "+1.4%"
+              "acceleration" -> "+1.8%"
+              "stamina" -> "+2.5%"
+              "recovery" -> "+2.6%"
+              "boost" -> "+1.0%"
+              "agility" -> "+1.6%"
+              else -> "+0.08s Flight"
+            }
 
-            RoyalCard {
-              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${upg.name} (Lv $lvl/${upg.maxLevel})", fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 15.sp)
-                Text(upg.description, fontSize = 12.sp, color = DeepPlum.copy(alpha = 0.85f))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                  repeat(upg.maxLevel) { idx ->
-                    Box(
-                      modifier = Modifier
-                        .weight(1f)
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (idx < lvl) GoldenLight else RoyalPurple.copy(alpha = 0.18f))
-                    )
-                  }
+            RoyalCard(highlighted = lvl >= 10) {
+              Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                  Text(upg.name, fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 15.sp)
+                  Text("Lv $lvl/${upg.maxLevel}", fontWeight = FontWeight.Black, color = DeepPlum, fontSize = 13.sp)
                 }
+                Text(upg.description, fontSize = 11.sp, color = DeepPlum.copy(alpha = 0.85f))
+                LinearProgressIndicator(
+                  progress = { lvl.toFloat() / upg.maxLevel },
+                  modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(999.dp)),
+                  color = GoldenLight,
+                  trackColor = RoyalPurple.copy(alpha = 0.2f)
+                )
+                Text(
+                  text = if (isMax) "Attribute Mastered!" else "Preview Lv ${lvl + 1}: $nextBonusPct boost",
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = RoyalPurple
+                )
                 RoyalGradientButton(
                   onClick = { onUpgrade(upg.key) },
                   enabled = !isMax && canAfford,
@@ -571,7 +515,7 @@ fun UpgradesScreen(
                   isGold = isMax,
                   modifier = Modifier.fillMaxWidth().testTag("upgrade_btn_${upg.key}")
                 ) {
-                  Text(if (isMax) "Max Level" else "Upgrade ($cost Coins)", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                  Text(if (isMax) "MAX LEVEL" else "Upgrade ($cost Coins)", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                 }
               }
             }
@@ -604,12 +548,7 @@ fun TournamentScreen(
             RoyalCard(highlighted = wonBefore) {
               Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(cup.name, fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 16.sp)
-                Text(
-                  text = if (wonBefore) "Crown Won" else "Requires ${cup.requiredTrophies} Trophies",
-                  fontWeight = FontWeight.Bold,
-                  color = DeepPlum.copy(alpha = 0.72f),
-                  fontSize = 12.sp
-                )
+                Text(if (wonBefore) "Crown Won" else "Requires ${cup.requiredTrophies} Trophies", fontWeight = FontWeight.Bold, color = DeepPlum.copy(alpha = 0.72f), fontSize = 12.sp)
                 Text(cup.description, fontSize = 12.sp, color = DeepPlum.copy(alpha = 0.85f))
                 Surface(shape = RoundedCornerShape(10.dp), color = SkyBlue.copy(alpha = 0.35f)) {
                   Text(
@@ -620,7 +559,6 @@ fun TournamentScreen(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                   )
                 }
-
                 RoyalGradientButton(
                   onClick = { onStartTournament(cup) },
                   enabled = unlocked,
@@ -655,17 +593,16 @@ fun SettingsScreen(
   var showConfirm by remember { mutableStateOf(false) }
 
   Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
-    RoyalCard(modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
+    RoyalCard(modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
       Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SubScreenHeader("Royal Settings", onBack)
-
         SettingSwitchRow("Magical Music", s.musicEnabled) { onUpdateSettings(it, null, null, null) }
         SettingSwitchRow("Sound Effects", s.sfxEnabled) { onUpdateSettings(null, it, null, null) }
         SettingSwitchRow("Dynamic Camera Shake", s.cameraShakeEnabled) { onUpdateSettings(null, null, it, null) }
 
         RoyalCard {
           Column(modifier = Modifier.padding(12.dp)) {
-            Text("Graphics Quality", fontWeight = FontWeight.Bold, color = DeepPlum, fontSize = 14.sp)
+            Text("Graphics Quality (PBR / Post-FX / Props)", fontWeight = FontWeight.Bold, color = DeepPlum, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
               GraphicsQuality.entries.forEach { q ->
@@ -673,11 +610,9 @@ fun SettingsScreen(
                 RoyalGradientButton(
                   onClick = { onUpdateSettings(null, null, null, q) },
                   isPrimary = active,
-                  modifier = Modifier.weight(1f),
-                  contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-                ) {
-                  Text(q.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
+                  modifier = Modifier.weight(1f).testTag("quality_btn_${q.name.lowercase()}"),
+                  contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                ) { Text(q.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
               }
             }
           }
@@ -688,9 +623,7 @@ fun SettingsScreen(
           isPrimary = false,
           isDanger = true,
           modifier = Modifier.fillMaxWidth().testTag("reset_progress_button")
-        ) {
-          Text("Reset Progress", fontWeight = FontWeight.ExtraBold)
-        }
+        ) { Text("Reset Progress", fontWeight = FontWeight.ExtraBold) }
       }
     }
   }
@@ -699,12 +632,9 @@ fun SettingsScreen(
     AlertDialog(
       onDismissRequest = { showConfirm = false },
       title = { Text("Reset Progress?") },
-      text = { Text("This clears all coins, trophies, unlocked unicorns, riders, and upgrades.") },
+      text = { Text("This clears all coins, trophies, medals, customizations, and upgrades.") },
       confirmButton = {
-        TextButton(onClick = {
-          showConfirm = false
-          onResetProgress()
-        }) { Text("Reset") }
+        TextButton(onClick = { showConfirm = false; onResetProgress() }) { Text("Reset") }
       },
       dismissButton = {
         TextButton(onClick = { showConfirm = false }) { Text("Cancel") }
@@ -717,9 +647,7 @@ fun SettingsScreen(
 private fun SettingSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
   RoyalCard {
     Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 14.dp, vertical = 6.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {

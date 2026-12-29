@@ -8,7 +8,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-class ParticleSystem3D(private val maxParticles: Int = 220) {
+/**
+ * Multi-style particle system supporting:
+ * 0f = magical sparkle/star, 1f = drifting petal/snow/bubble, 2f = soft hoof dust puff.
+ */
+class ParticleSystem3D(private val maxParticles: Int = 360) {
   private val px = FloatArray(maxParticles)
   private val py = FloatArray(maxParticles)
   private val pz = FloatArray(maxParticles)
@@ -20,15 +24,33 @@ class ParticleSystem3D(private val maxParticles: Int = 220) {
   private val cb = FloatArray(maxParticles)
   private val life = FloatArray(maxParticles)
   private val sizes = FloatArray(maxParticles)
+  private val styles = FloatArray(maxParticles)
+  private val grav = FloatArray(maxParticles)
   private var cursor = 0
 
-  private val vertexFloats = FloatArray(maxParticles * 7) // x, y, z, r, g, b, size
+  private val vertexFloats = FloatArray(maxParticles * 8) // x, y, z, r, g, b, size, style
   private val buffer: FloatBuffer = ByteBuffer
     .allocateDirect(vertexFloats.size * 4)
     .order(ByteOrder.nativeOrder())
     .asFloatBuffer()
 
-  fun spawn(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float, hexColor: Int, duration: Float = 0.65f, size: Float = 1.0f) {
+  private var cachedProgramId: Int = -1
+  private var uVPMatrix: Int = -1
+  private var uPointScale: Int = -1
+  private var aPosition: Int = -1
+  private var aColor: Int = -1
+  private var aSize: Int = -1
+  private var aStyle: Int = -1
+
+  fun spawn(
+    x: Float, y: Float, z: Float,
+    dx: Float, dy: Float, dz: Float,
+    hexColor: Int,
+    duration: Float = 0.65f,
+    size: Float = 1.0f,
+    style: Float = 0f,
+    gravity: Float = 2.6f
+  ) {
     val idx = cursor
     cursor = (cursor + 1) % maxParticles
     px[idx] = x; py[idx] = y; pz[idx] = z
@@ -38,24 +60,58 @@ class ParticleSystem3D(private val maxParticles: Int = 220) {
     cb[idx] = (hexColor and 0xFF) / 255f
     life[idx] = duration
     sizes[idx] = size
+    styles[idx] = style
+    grav[idx] = gravity
   }
 
-  fun burst(x: Float, y: Float, z: Float, count: Int, colors: IntArray) {
+  fun burst(x: Float, y: Float, z: Float, count: Int, colors: IntArray, style: Float = 0f) {
     for (i in 0 until count) {
       val a = Random.nextFloat() * (Math.PI.toFloat() * 2f)
-      val spd = 1.6f + Random.nextFloat() * 4.4f
+      val spd = 1.6f + Random.nextFloat() * 4.6f
       spawn(
-        x + (Random.nextFloat() - 0.5f) * 0.6f,
+        x + (Random.nextFloat() - 0.5f) * 0.65f,
         y + Random.nextFloat() * 0.6f,
-        z + (Random.nextFloat() - 0.5f) * 0.6f,
+        z + (Random.nextFloat() - 0.5f) * 0.65f,
         cos(a) * spd,
-        2.0f + Random.nextFloat() * 4.2f,
+        2.0f + Random.nextFloat() * 4.4f,
         sin(a) * spd,
         colors[i % colors.size],
-        0.6f + Random.nextFloat() * 0.55f,
-        1.15f
+        0.65f + Random.nextFloat() * 0.6f,
+        1.15f,
+        style,
+        2.6f
       )
     }
+  }
+
+  fun spawnDust(x: Float, y: Float, z: Float, colorHex: Int = 0xFFEEDBC5.toInt()) {
+    spawn(
+      x + (Random.nextFloat() - 0.5f) * 0.5f,
+      y + 0.15f,
+      z + (Random.nextFloat() - 0.5f) * 0.5f,
+      (Random.nextFloat() - 0.5f) * 1.1f,
+      0.55f + Random.nextFloat() * 0.55f,
+      (Random.nextFloat() - 0.5f) * 1.1f,
+      colorHex,
+      0.48f + Random.nextFloat() * 0.25f,
+      1.35f,
+      2f,
+      0.2f
+    )
+  }
+
+  fun spawnAmbientPetal(x: Float, y: Float, z: Float, colorHex: Int) {
+    spawn(
+      x, y, z,
+      (Random.nextFloat() - 0.5f) * 1.8f,
+      -0.8f - Random.nextFloat() * 0.9f,
+      (Random.nextFloat() - 0.5f) * 1.4f,
+      colorHex,
+      2.4f + Random.nextFloat() * 1.6f,
+      0.85f + Random.nextFloat() * 0.5f,
+      1f,
+      0.0f
+    )
   }
 
   fun update(dt: Float) {
@@ -65,52 +121,69 @@ class ParticleSystem3D(private val maxParticles: Int = 220) {
         px[i] += vx[i] * dt
         py[i] += vy[i] * dt
         pz[i] += vz[i] * dt
-        vy[i] -= 2.8f * dt
+        vy[i] -= grav[i] * dt
       }
     }
   }
 
   fun draw(shader: ShaderProgram, vpMatrix: FloatArray, screenHeight: Int) {
+    if (!shader.isValid) return
     var activeCount = 0
     for (i in 0 until maxParticles) {
       if (life[i] > 0f) {
-        val base = activeCount * 7
+        val base = activeCount * 8
         vertexFloats[base] = px[i]
         vertexFloats[base + 1] = py[i]
         vertexFloats[base + 2] = pz[i]
         vertexFloats[base + 3] = cr[i]
         vertexFloats[base + 4] = cg[i]
         vertexFloats[base + 5] = cb[i]
-        vertexFloats[base + 6] = sizes[i] * (0.4f + life[i].coerceIn(0f, 1f) * 0.8f)
+        val fade = life[i].coerceIn(0f, 1.2f)
+        vertexFloats[base + 6] = sizes[i] * (0.45f + fade * 0.65f)
+        vertexFloats[base + 7] = styles[i]
         activeCount++
       }
     }
     if (activeCount == 0) return
 
-    buffer.position(0)
-    buffer.put(vertexFloats, 0, activeCount * 7)
-    buffer.position(0)
-
-    shader.use()
-    GLES20.glUniformMatrix4fv(shader.uniform("uVPMatrix"), 1, false, vpMatrix, 0)
-    GLES20.glUniform1f(shader.uniform("uPointScale"), screenHeight * 0.35f)
-
-    val posAttr = shader.attrib("aPosition")
-    val colAttr = shader.attrib("aColor")
-    val sizeAttr = shader.attrib("aSize")
-    val stride = 7 * 4
+    if (cachedProgramId != shader.programId) {
+      cachedProgramId = shader.programId
+      uVPMatrix = shader.uniform("uVPMatrix")
+      uPointScale = shader.uniform("uPointScale")
+      aPosition = shader.attrib("aPosition")
+      aColor = shader.attrib("aColor")
+      aSize = shader.attrib("aSize")
+      aStyle = shader.attrib("aStyle")
+    }
+    if (aPosition < 0 || !shader.bind()) return
 
     buffer.position(0)
-    GLES20.glEnableVertexAttribArray(posAttr)
-    GLES20.glVertexAttribPointer(posAttr, 3, GLES20.GL_FLOAT, false, stride, buffer)
+    buffer.put(vertexFloats, 0, activeCount * 8)
+    buffer.position(0)
 
-    buffer.position(3)
-    GLES20.glEnableVertexAttribArray(colAttr)
-    GLES20.glVertexAttribPointer(colAttr, 3, GLES20.GL_FLOAT, false, stride, buffer)
+    if (uVPMatrix >= 0) GLES20.glUniformMatrix4fv(uVPMatrix, 1, false, vpMatrix, 0)
+    if (uPointScale >= 0) GLES20.glUniform1f(uPointScale, screenHeight * 0.36f)
 
-    buffer.position(6)
-    GLES20.glEnableVertexAttribArray(sizeAttr)
-    GLES20.glVertexAttribPointer(sizeAttr, 1, GLES20.GL_FLOAT, false, stride, buffer)
+    val stride = 8 * 4
+    buffer.position(0)
+    GLES20.glEnableVertexAttribArray(aPosition)
+    GLES20.glVertexAttribPointer(aPosition, 3, GLES20.GL_FLOAT, false, stride, buffer)
+
+    if (aColor >= 0) {
+      buffer.position(3)
+      GLES20.glEnableVertexAttribArray(aColor)
+      GLES20.glVertexAttribPointer(aColor, 3, GLES20.GL_FLOAT, false, stride, buffer)
+    }
+    if (aSize >= 0) {
+      buffer.position(6)
+      GLES20.glEnableVertexAttribArray(aSize)
+      GLES20.glVertexAttribPointer(aSize, 1, GLES20.GL_FLOAT, false, stride, buffer)
+    }
+    if (aStyle >= 0) {
+      buffer.position(7)
+      GLES20.glEnableVertexAttribArray(aStyle)
+      GLES20.glVertexAttribPointer(aStyle, 1, GLES20.GL_FLOAT, false, stride, buffer)
+    }
 
     GLES20.glDepthMask(false)
     GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
