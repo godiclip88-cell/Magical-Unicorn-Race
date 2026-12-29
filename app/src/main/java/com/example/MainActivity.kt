@@ -23,7 +23,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -120,16 +122,28 @@ fun UnicornRoyalRacingRoot(
 
   var surfaceBaseW by remember { mutableIntStateOf(0) }
   var surfaceBaseH by remember { mutableIntStateOf(0) }
+  // -1 represents default layout-managed sizing (setSizeFromLayout)
+  var lastAppliedW by remember { mutableIntStateOf(-1) }
+  var lastAppliedH by remember { mutableIntStateOf(-1) }
+
+  val currentUiState by rememberUpdatedState(uiState)
 
   LaunchedEffect(glView, uiState.save.graphicsQuality, surfaceBaseW, surfaceBaseH) {
     if (surfaceBaseW <= 0 || surfaceBaseH <= 0) return@LaunchedEffect
-    val scale = uiState.save.graphicsQuality.renderScale.coerceIn(0.5f, 1.0f)
-    if (scale >= 0.999f) {
-      glView.holder.setSizeFromLayout()
+    val target = computeScaledSurfaceSize(surfaceBaseW, surfaceBaseH, uiState.save.graphicsQuality.renderScale)
+    if (target == null) {
+      if (lastAppliedW != -1 || lastAppliedH != -1) {
+        glView.holder.setSizeFromLayout()
+        lastAppliedW = -1
+        lastAppliedH = -1
+      }
     } else {
-      val scaledW = (surfaceBaseW * scale).toInt().coerceAtLeast(320)
-      val scaledH = (surfaceBaseH * scale).toInt().coerceAtLeast(320)
-      glView.holder.setFixedSize(scaledW, scaledH)
+      val (scaledW, scaledH) = target
+      if (scaledW != lastAppliedW || scaledH != lastAppliedH) {
+        glView.holder.setFixedSize(scaledW, scaledH)
+        lastAppliedW = scaledW
+        lastAppliedH = scaledH
+      }
     }
   }
 
@@ -144,15 +158,16 @@ fun UnicornRoyalRacingRoot(
     }
     glView.addOnLayoutChangeListener(layoutListener)
     val observer = LifecycleEventObserver { _, event ->
+      val latestState = currentUiState
       when (event) {
         Lifecycle.Event.ON_RESUME -> {
           glView.onResume()
-          if (uiState.save.musicEnabled) viewModel.sound.startMusic()
+          if (latestState.save.musicEnabled) viewModel.sound.startMusic()
         }
         Lifecycle.Event.ON_PAUSE -> {
           glView.onPause()
           viewModel.sound.stopMusic()
-          if (uiState.screen == GameScreen.RACING) viewModel.pauseRace()
+          if (latestState.screen == GameScreen.RACING) viewModel.pauseRace()
         }
         else -> Unit
       }
@@ -311,4 +326,30 @@ fun UnicornRoyalRacingRoot(
       }
     }
   }
+}
+
+/**
+ * Computes an aspect-preserving fixed backing surface size for [renderScale].
+ * Returns null when native layout-managed sizing should be used (scale >= 0.999f).
+ */
+internal fun computeScaledSurfaceSize(
+  baseW: Int,
+  baseH: Int,
+  renderScale: Float,
+  minDim: Int = 320
+): Pair<Int, Int>? {
+  if (baseW <= 0 || baseH <= 0) return null
+  val clampedScale = renderScale.coerceIn(0.5f, 1.0f)
+  if (clampedScale >= 0.999f) return null
+  val baseMin = minOf(baseW, baseH)
+  val effectiveScale = if (baseMin > 0 && baseMin * clampedScale < minDim) {
+    (minDim.toFloat() / baseMin.toFloat()).coerceAtMost(1.0f)
+  } else {
+    clampedScale
+  }
+  if (effectiveScale >= 0.999f) return null
+  return Pair(
+    (baseW * effectiveScale).roundToInt().coerceAtLeast(1),
+    (baseH * effectiveScale).roundToInt().coerceAtLeast(1)
+  )
 }

@@ -76,10 +76,12 @@ class SoundEngine {
           if (track != null) {
             val note = melodyNotesPcm[step % melodyNotesPcm.size]
             synchronized(musicLock) {
-              runCatching {
-                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-                track.write(note, 0, note.size)
-                track.write(musicGapPcm, 0, musicGapPcm.size)
+              if (!released && musicEnabled && !mutedAll && track === musicTrack) {
+                runCatching {
+                  if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+                  track.write(note, 0, note.size)
+                  track.write(musicGapPcm, 0, musicGapPcm.size)
+                }
               }
             }
             step++
@@ -154,6 +156,7 @@ class SoundEngine {
     scope.launch {
       if (released || !sfxEnabled || mutedAll) return@launch
       synchronized(sfxLock) {
+        if (released || !sfxEnabled || mutedAll) return@synchronized
         val track = getOrCreateStaticTrack(id, pcm) ?: return@synchronized
         runCatching {
           if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
@@ -202,6 +205,7 @@ class SoundEngine {
 
   private fun getOrCreateMusicTrack(): AudioTrack? {
     synchronized(musicLock) {
+      if (released) return null
       musicTrack?.let { existing ->
         if (existing.state == AudioTrack.STATE_INITIALIZED) return existing
         runCatching { existing.release() }

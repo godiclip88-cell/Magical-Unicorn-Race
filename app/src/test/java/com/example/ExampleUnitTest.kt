@@ -219,4 +219,31 @@ class ExampleUnitTest {
     val nLen = sqrt(out[12] * out[12] + out[13] * out[13] + out[14] * out[14])
     assertEquals(1f, nLen, 0.001f)
   }
+
+  @Test
+  fun renderScalePreservesAspectRatioAndUsesLayoutSizingForHighAndUltra() {
+    // HIGH and ULTRA return null to keep native layout-managed surface sizing
+    assertEquals(null, computeScaledSurfaceSize(1080, 2400, GraphicsQuality.HIGH.renderScale))
+    assertEquals(null, computeScaledSurfaceSize(1080, 2400, GraphicsQuality.ULTRA.renderScale))
+
+    // Standard portrait screen scales cleanly while preserving exact aspect ratio
+    val low = computeScaledSurfaceSize(1080, 2400, GraphicsQuality.LOW.renderScale)
+    assertNotNull(low)
+    assertEquals(734, low!!.first)
+    assertEquals(1632, low.second)
+    assertEquals(1080f / 2400f, low.first.toFloat() / low.second.toFloat(), 0.002f)
+
+    val med = computeScaledSurfaceSize(1080, 2400, GraphicsQuality.MEDIUM.renderScale)
+    assertNotNull(med)
+    assertEquals(907, med!!.first)
+    assertEquals(2016, med.second)
+    assertEquals(1080f / 2400f, med.first.toFloat() / med.second.toFloat(), 0.002f)
+
+    // Narrow split-screen surface keeps aspect ratio instead of clamping only one axis to 320
+    val narrow = computeScaledSurfaceSize(400, 800, GraphicsQuality.LOW.renderScale)
+    assertNotNull(narrow)
+    assertEquals(320, narrow!!.first)
+    assertEquals(640, narrow.second)
+    assertEquals(400f / 800f, narrow.first.toFloat() / narrow.second.toFloat(), 0.002f)
+  }
 }
