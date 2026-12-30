@@ -97,7 +97,11 @@ fun RaceHudOverlay(
   val tourn = uiState.activeTournament
   val elim = uiState.activeElimination
   val trackTitle = when {
-    elim != null -> "Round ${elim.currentRound}/3 • ${hud.totalRacers} Left"
+    elim != null -> {
+      val inDanger = hud.rank >= hud.totalRacers
+      val zone = if (inDanger) "DANGER" else "SAFE"
+      "Round ${elim.currentRound}/3 • ${hud.totalRacers} Left • $zone"
+    }
     tourn != null -> "${tourn.cup.name} (${tourn.roundIndex + 1}/${tourn.cup.rounds.size})"
     else -> uiState.activeTrack.name
   }

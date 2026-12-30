@@ -8,6 +8,7 @@ import com.example.game.data.GamePreferencesRepository
 import com.example.game.engine.EliminationLogic
 import com.example.game.engine.RaceEngine
 import com.example.game.model.ActiveTournament
+import com.example.game.model.ChampionshipPhase
 import com.example.game.model.EliminationChampionshipState
 import com.example.game.model.GameCatalog
 import com.example.game.model.GameScreen
@@ -37,6 +38,7 @@ data class GameUiState(
   val activeTrack: TrackDef = GameCatalog.tracks.first(),
   val activeTournament: ActiveTournament? = null,
   val activeElimination: EliminationChampionshipState? = null,
+  val savedChampionship: EliminationChampionshipState? = null,
   val draftRiderCustom: RiderCustomization = RiderCustomization(),
   val draftUnicornCustom: UnicornCustomization = UnicornCustomization(),
   val studioShowBefore: Boolean = false,
@@ -65,6 +67,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   init {
     viewModelScope.launch {
       val loaded = repo.saveFlow.first()
+      val restoredChamp = repo.loadActiveChampionship()?.takeIf { !it.isComplete }
       sound.musicEnabled = loaded.musicEnabled
       sound.sfxEnabled = loaded.sfxEnabled
       engine.applyQuality(loaded.graphicsQuality, loaded.cameraShakeEnabled)
@@ -79,6 +82,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       _uiState.update {
         it.copy(
           save = loaded,
+          savedChampionship = restoredChamp,
           draftRiderCustom = loaded.riderCustom,
           draftUnicornCustom = loaded.unicornCustom,
           loadingProgress = 0.65f
@@ -344,7 +348,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update { it.copy(selectedEliminationTrackIds = picked) }
   }
 
-  fun startEliminationChampionship() {
+  fun prepareEliminationParticipants() {
     sound.playButton()
     val state = _uiState.value
     val save = state.save
@@ -355,18 +359,114 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       playerRider = GameCatalog.riderById(save.selectedRider),
       playerCustomName = save.riderCustom.customName
     )
-    _uiState.update { it.copy(activeTournament = null, activeElimination = champ) }
-    launchRace(champ.tracks.first(), aiScale = 1.0f, elimination = champ)
+    engine.showShowcase(
+      GameCatalog.unicornById(save.selectedUnicorn),
+      GameCatalog.riderById(save.selectedRider),
+      save.riderCustom,
+      save.unicornCustom,
+      studioMode = false,
+      trackId = champ.tracks.first().id
+    )
+    persistChampionship(champ)
+    _uiState.update {
+      it.copy(
+        activeTournament = null,
+        activeElimination = champ,
+        savedChampionship = champ,
+        screen = GameScreen.ELIMINATION_PARTICIPANTS
+      )
+    }
+  }
+
+  fun resumeSavedChampionship() {
+    val saved = _uiState.value.savedChampionship ?: return
+    if (saved.isComplete) return
+    sound.playButton()
+    val save = _uiState.value.save
+    val nextScreen = when (saved.phase) {
+      ChampionshipPhase.PARTICIPANTS -> GameScreen.ELIMINATION_PARTICIPANTS
+      ChampionshipPhase.ROUND_RESULTS -> GameScreen.ELIMINATION_ROUND_RESULT
+      else -> GameScreen.ELIMINATION_ROUND_INTRO
+    }
+    val previewTrack = saved.tracks[(saved.currentRound - 1).coerceIn(0, saved.tracks.lastIndex)]
+    engine.showShowcase(
+      GameCatalog.unicornById(save.selectedUnicorn),
+      GameCatalog.riderById(save.selectedRider),
+      save.riderCustom,
+      save.unicornCustom,
+      studioMode = false,
+      trackId = previewTrack.id
+    )
+    _uiState.update {
+      it.copy(
+        activeTournament = null,
+        activeElimination = saved,
+        screen = nextScreen
+      )
+    }
+  }
+
+  fun abandonSavedChampionship() {
+    sound.playButton()
+    persistChampionship(null)
+    _uiState.update { it.copy(activeElimination = null, savedChampionship = null) }
+  }
+
+  fun openChampionshipRoundIntro() {
+    val current = _uiState.value.activeElimination ?: return
+    sound.playButton()
+    val updated = EliminationLogic.openRoundIntro(current)
+    val track = updated.tracks[(updated.currentRound - 1).coerceIn(0, updated.tracks.lastIndex)]
+    val save = _uiState.value.save
+    engine.showShowcase(
+      GameCatalog.unicornById(save.selectedUnicorn),
+      GameCatalog.riderById(save.selectedRider),
+      save.riderCustom,
+      save.unicornCustom,
+      studioMode = false,
+      trackId = track.id
+    )
+    persistChampionship(updated)
+    _uiState.update {
+      it.copy(
+        activeElimination = updated,
+        savedChampionship = updated,
+        activeTrack = track,
+        screen = GameScreen.ELIMINATION_ROUND_INTRO
+      )
+    }
+  }
+
+  fun startEliminationChampionship() {
+    prepareEliminationParticipants()
+  }
+
+  fun beginCurrentChampionshipRoundRace() {
+    val champ = _uiState.value.activeElimination ?: return
+    if (champ.isComplete || champ.currentRound > EliminationLogic.TOTAL_ROUNDS) return
+    sound.playButton()
+    val racingState = EliminationLogic.beginRoundRace(champ)
+    val nextTrack = racingState.tracks[(racingState.currentRound - 1).coerceIn(0, racingState.tracks.lastIndex)]
+    persistChampionship(racingState)
+    _uiState.update { it.copy(activeElimination = racingState, savedChampionship = racingState) }
+    launchRace(nextTrack, aiScale = 1.0f + (racingState.currentRound - 1) * 0.04f, elimination = racingState)
   }
 
   fun proceedFromEliminationRound() {
     sound.playButton()
     val champ = _uiState.value.activeElimination ?: return
     if (champ.isComplete) {
-      _uiState.update { it.copy(screen = GameScreen.CHAMPIONSHIP_RESULTS) }
+      val completed = EliminationLogic.advanceAfterRoundResults(champ)
+      persistChampionship(null)
+      _uiState.update {
+        it.copy(
+          activeElimination = completed,
+          savedChampionship = null,
+          screen = GameScreen.CHAMPIONSHIP_RESULTS
+        )
+      }
     } else {
-      val nextTrack = champ.tracks[champ.currentRound - 1]
-      launchRace(nextTrack, aiScale = 1.0f + (champ.currentRound - 1) * 0.04f, elimination = champ)
+      openChampionshipRoundIntro()
     }
   }
 
@@ -456,7 +556,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun quitToMenu() {
-    _uiState.update { it.copy(activeTournament = null, activeElimination = null) }
+    val activeChamp = _uiState.value.activeElimination
+    val keepSaved = activeChamp?.takeIf { !it.isComplete }
+    if (keepSaved != null) {
+      // Save recovery checkpoint at round intro (safe non-racing phase) so player can resume
+      val safeState = if (keepSaved.phase == ChampionshipPhase.RACING) {
+        keepSaved.copy(phase = ChampionshipPhase.ROUND_INTRO)
+      } else {
+        keepSaved
+      }
+      persistChampionship(safeState)
+      _uiState.update { it.copy(activeTournament = null, activeElimination = null, savedChampionship = safeState) }
+    } else {
+      _uiState.update { it.copy(activeTournament = null, activeElimination = null) }
+    }
     navigateTo(GameScreen.MENU)
   }
 
@@ -495,7 +608,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           draftUnicornCustom = fresh.unicornCustom,
           screen = GameScreen.MENU,
           activeTournament = null,
-          activeElimination = null
+          activeElimination = null,
+          savedChampionship = null
         )
       }
     }
@@ -520,23 +634,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val updatedUniXp = save.unicornXp.toMutableMap()
     updatedUniXp[save.selectedUnicorn] = (updatedUniXp[save.selectedUnicorn] ?: 0) + xpEarned
 
-    // Elimination Championship mode handling
+    // Elimination Championship mode handling (guarded against duplicate round/reward claims)
     val elim = state.activeElimination
     if (elim != null) {
-      val updatedElim = EliminationLogic.applyRoundResults(elim, raw.finisherEntries)
+      val afterRound = EliminationLogic.applyRoundResults(elim, raw.finisherEntries, elim.currentRound)
       var gold = save.goldMedals
       var silver = save.silverMedals
       var bronze = save.bronzeMedals
       var champWins = save.championshipWins
+      var claimedIds = save.claimedChampionshipRewardIds
+      var updatedElim = afterRound
 
-      if (updatedElim.isComplete) {
-        totalCoins += updatedElim.bonusCoins
-        val podiumIdx = updatedElim.finalPodium.indexOfFirst { it.isPlayer }
-        when (podiumIdx) {
-          0 -> { gold++; champWins++; trophiesEarned += 2 }
-          1 -> { silver++; trophiesEarned += 1 }
-          2 -> { bronze++ }
+      if (afterRound.isComplete) {
+        val (claimedState, rewardToGrant) = EliminationLogic.claimFinalReward(afterRound, claimedIds)
+        updatedElim = claimedState
+        if (rewardToGrant != null) {
+          totalCoins += rewardToGrant.bonusCoins
+          trophiesEarned += rewardToGrant.bonusTrophies
+          when (rewardToGrant.medalTier) {
+            "GOLD" -> { gold++; champWins++ }
+            "SILVER" -> silver++
+            "BRONZE" -> bronze++
+          }
+          claimedIds = claimedIds + rewardToGrant.championshipId
         }
+        persistChampionship(null)
+      } else {
+        persistChampionship(updatedElim)
       }
 
       var nextSave = save.copy(
@@ -550,6 +674,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         totalXp = save.totalXp + xpEarned,
         unicornXp = updatedUniXp,
         championshipWins = champWins,
+        claimedChampionshipRewardIds = claimedIds,
         bestTimes = updatedTimes
       )
       nextSave = nextSave.copy(achievements = evaluateAchievements(nextSave))
@@ -560,6 +685,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           it.copy(
             screen = GameScreen.FINISHED,
             activeElimination = updatedElim,
+            savedChampionship = if (updatedElim.isComplete) null else updatedElim,
             raceResult = raw.copy(totalCoinsEarned = totalCoins, trophiesEarned = trophiesEarned, xpEarned = xpEarned)
           )
         }
@@ -639,6 +765,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private fun persistSave(next: PlayerSaveState) {
     _uiState.update { it.copy(save = next) }
     viewModelScope.launch { repo.save(next) }
+  }
+
+  private fun persistChampionship(state: EliminationChampionshipState?) {
+    viewModelScope.launch { repo.saveActiveChampionship(state) }
   }
 
   override fun onCleared() {

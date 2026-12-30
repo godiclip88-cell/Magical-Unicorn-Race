@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.game.model.EliminationChampionshipState
 import com.example.game.model.GameCatalog
 import com.example.game.model.GraphicsQuality
 import com.example.game.model.HairStyle
@@ -19,6 +20,7 @@ import com.example.game.model.TrailStyle
 import com.example.game.model.UnicornCustomization
 import com.example.game.model.WingStyle
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "unicorn_royal_racing_prefs")
@@ -57,6 +59,8 @@ class GamePreferencesRepository(private val context: Context) {
     val SILVER_MEDALS = intPreferencesKey("silver_medals")
     val BRONZE_MEDALS = intPreferencesKey("bronze_medals")
     val CHAMP_WINS = intPreferencesKey("champ_wins")
+    val CLAIMED_CHAMP_REWARDS = stringSetPreferencesKey("claimed_champ_rewards")
+    val ACTIVE_CHAMPIONSHIP_RAW = stringPreferencesKey("active_championship_raw")
     val ACHIEVEMENTS = stringSetPreferencesKey("achievements")
     val RIDER_CUSTOM = stringPreferencesKey("rider_custom_raw")
     val UNICORN_CUSTOM = stringPreferencesKey("unicorn_custom_raw")
@@ -102,6 +106,7 @@ class GamePreferencesRepository(private val context: Context) {
       unicornCustom = decodeUnicornCustom(prefs[Keys.UNICORN_CUSTOM].orEmpty()),
       completedTournaments = prefs[Keys.COMPLETED_TOURNAMENTS] ?: emptySet(),
       championshipWins = prefs[Keys.CHAMP_WINS] ?: 0,
+      claimedChampionshipRewardIds = prefs[Keys.CLAIMED_CHAMP_REWARDS] ?: emptySet(),
       achievements = GameCatalog.migrateAchievementIds(prefs[Keys.ACHIEVEMENTS] ?: emptySet()),
       bestTimes = bestMap,
       musicEnabled = prefs[Keys.MUSIC] ?: true,
@@ -139,6 +144,7 @@ class GamePreferencesRepository(private val context: Context) {
       prefs[Keys.UNICORN_CUSTOM] = encodeUnicornCustom(state.unicornCustom)
       prefs[Keys.COMPLETED_TOURNAMENTS] = state.completedTournaments
       prefs[Keys.CHAMP_WINS] = state.championshipWins
+      prefs[Keys.CLAIMED_CHAMP_REWARDS] = state.claimedChampionshipRewardIds
       prefs[Keys.ACHIEVEMENTS] = state.achievements
       prefs[Keys.BEST_TIMES_RAW] = state.bestTimes.entries.joinToString(";") { "${it.key}=${it.value}" }
       prefs[Keys.MUSIC] = state.musicEnabled
@@ -148,7 +154,23 @@ class GamePreferencesRepository(private val context: Context) {
     }
   }
 
+  suspend fun loadActiveChampionship(): EliminationChampionshipState? {
+    val raw = context.dataStore.data.first()[Keys.ACTIVE_CHAMPIONSHIP_RAW].orEmpty()
+    return ChampionshipSerializer.decode(raw)
+  }
+
+  suspend fun saveActiveChampionship(state: EliminationChampionshipState?) {
+    context.dataStore.edit { prefs ->
+      if (state == null) {
+        prefs.remove(Keys.ACTIVE_CHAMPIONSHIP_RAW)
+      } else {
+        prefs[Keys.ACTIVE_CHAMPIONSHIP_RAW] = ChampionshipSerializer.encode(state)
+      }
+    }
+  }
+
   suspend fun reset() {
+    saveActiveChampionship(null)
     save(PlayerSaveState(graphicsQuality = detectRecommendedQuality(context)))
   }
 

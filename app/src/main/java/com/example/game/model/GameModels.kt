@@ -10,6 +10,8 @@ enum class GameScreen {
   UPGRADES,
   TOURNAMENT,
   ELIMINATION_SETUP,
+  ELIMINATION_PARTICIPANTS,
+  ELIMINATION_ROUND_INTRO,
   ELIMINATION_ROUND_RESULT,
   CHAMPIONSHIP_RESULTS,
   TROPHY_ROOM,
@@ -262,6 +264,41 @@ data class ActiveTournament(
   val points: Int = 0
 )
 
+enum class ChampionshipPhase {
+  SETUP,
+  PARTICIPANTS,
+  ROUND_INTRO,
+  RACING,
+  ROUND_RESULTS,
+  COMPLETED
+}
+
+data class EliminationRecord(
+  val roundNumber: Int,
+  val trackId: String,
+  val competitorId: String,
+  val competitorName: String,
+  val rankInRound: Int,
+  val totalPoints: Int,
+  val cumulativeTime: Float
+)
+
+data class ChampionshipReward(
+  val championshipId: String = "",
+  val bonusCoins: Int = 0,
+  val bonusTrophies: Int = 0,
+  val medalTier: String = "", // "GOLD", "SILVER", "BRONZE", or ""
+  val trophyName: String = "",
+  val unlocksChampionAchievement: Boolean = false
+)
+
+data class ChampionshipStanding(
+  val position: Int,
+  val competitor: EliminationCompetitor,
+  val isEliminated: Boolean,
+  val eliminatedInRound: Int?
+)
+
 data class EliminationCompetitor(
   val id: String,
   val name: String,
@@ -288,12 +325,18 @@ data class EliminationRoundResult(
 )
 
 data class EliminationChampionshipState(
+  val championshipId: String = "champ_default",
   val tracks: List<TrackDef>,
   val currentRound: Int = 1, // 1..3 (NO 4th race)
+  val phase: ChampionshipPhase = ChampionshipPhase.SETUP,
   val competitors: List<EliminationCompetitor>,
   val roundHistory: List<EliminationRoundResult> = emptyList(),
+  val completedRoundNumbers: Set<Int> = emptySet(),
+  val eliminationRecords: List<EliminationRecord> = emptyList(),
   val lastRoundResult: EliminationRoundResult? = null,
   val finalPodium: List<EliminationCompetitor> = emptyList(),
+  val reward: ChampionshipReward = ChampionshipReward(),
+  val rewardClaimed: Boolean = false,
   val bonusCoins: Int = 0,
   val trophyAwarded: String = "",
   val isComplete: Boolean = false
@@ -326,6 +369,7 @@ data class PlayerSaveState(
   val unicornCustom: UnicornCustomization = UnicornCustomization(),
   val completedTournaments: Set<String> = emptySet(),
   val championshipWins: Int = 0,
+  val claimedChampionshipRewardIds: Set<String> = emptySet(),
   val achievements: Set<String> = emptySet(),
   val bestTimes: Map<String, Float> = emptyMap(),
   val musicEnabled: Boolean = true,

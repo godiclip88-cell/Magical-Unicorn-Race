@@ -40,6 +40,8 @@ import com.example.ui.components.CurrencyTopBar
 import com.example.ui.screens.ChampionshipResultsScreen
 import com.example.ui.screens.CharacterStudioScreen
 import com.example.ui.screens.CountdownOverlay
+import com.example.ui.screens.EliminationParticipantsScreen
+import com.example.ui.screens.EliminationRoundIntroScreen
 import com.example.ui.screens.EliminationRoundResultScreen
 import com.example.ui.screens.EliminationSetupScreen
 import com.example.ui.screens.LoadingScreen
@@ -210,6 +212,7 @@ fun UnicornRoyalRacingRoot(
         GameScreen.UPGRADES,
         GameScreen.TOURNAMENT,
         GameScreen.ELIMINATION_SETUP,
+        GameScreen.ELIMINATION_PARTICIPANTS,
         GameScreen.TROPHY_ROOM,
         GameScreen.PLAYER_PROFILE,
         GameScreen.SETTINGS
@@ -271,8 +274,20 @@ fun UnicornRoyalRacingRoot(
             uiState = uiState,
             onToggleTrack = viewModel::toggleEliminationTrackSelection,
             onRandomizeTracks = viewModel::randomizeEliminationTracks,
-            onStartChampionship = viewModel::startEliminationChampionship,
+            onStartChampionship = viewModel::prepareEliminationParticipants,
+            onResumeChampionship = viewModel::resumeSavedChampionship,
+            onAbandonChampionship = viewModel::abandonSavedChampionship,
             onBack = { viewModel.navigateTo(GameScreen.MENU) }
+          )
+          GameScreen.ELIMINATION_PARTICIPANTS -> EliminationParticipantsScreen(
+            uiState = uiState,
+            onProceedToRound = viewModel::openChampionshipRoundIntro,
+            onBack = { viewModel.navigateTo(GameScreen.ELIMINATION_SETUP) }
+          )
+          GameScreen.ELIMINATION_ROUND_INTRO -> EliminationRoundIntroScreen(
+            uiState = uiState,
+            onBeginRace = viewModel::beginCurrentChampionshipRoundRace,
+            onQuit = viewModel::quitToMenu
           )
           GameScreen.ELIMINATION_ROUND_RESULT -> EliminationRoundResultScreen(
             uiState = uiState,
