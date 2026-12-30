@@ -2,9 +2,11 @@ package com.example.game.gl
 
 import android.opengl.GLES20
 import android.opengl.Matrix
+import com.example.game.rig.CpuSkinningBuffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.ShortBuffer
 
 enum class MaterialKind(
   val normalStrength: Float,
@@ -173,6 +175,74 @@ class RenderContext(
 
   fun scale(sx: Float, sy: Float, sz: Float) {
     Matrix.scaleM(stack[stackDepth], 0, sx, sy, sz)
+  }
+
+  /**
+   * Post-multiplies the current model matrix by a column-major 4x4 bone transform
+   * without heap allocation.
+   */
+  fun multiplyMatrix(m: FloatArray) {
+    Matrix.multiplyMM(scratchMatrix, 0, stack[stackDepth], 0, m, 0)
+    System.arraycopy(scratchMatrix, 0, stack[stackDepth], 0, 16)
+  }
+
+  /**
+   * Draws an interleaved 9-float CPU-skinned vertex buffer via OpenGL ES 2.0.
+   * Supports optional GL_UNSIGNED_SHORT index buffer.
+   */
+  fun drawSkinned(
+    skinBuffer: CpuSkinningBuffer,
+    indexBuffer: ShortBuffer?,
+    indexCount: Int,
+    colorHex: Int,
+    emissiveHex: Int = 0,
+    emissiveStrength: Float = 0f,
+    alpha: Float = 1f,
+    material: MaterialKind = MaterialKind.COAT
+  ) {
+    if (!shader.isValid || posAttr < 0 || skinBuffer.data.vertexCount <= 0) return
+    bindMaterial(material)
+    val model = stack[stackDepth]
+    Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, model, 0)
+    if (uMVP >= 0) GLES20.glUniformMatrix4fv(uMVP, 1, false, mvpMatrix, 0)
+    if (uModel >= 0) GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+    if (uTint >= 0) GLES20.glUniform3f(uTint, r(colorHex), g(colorHex), b(colorHex))
+    if (uEmissive >= 0) {
+      if (emissiveStrength > 0f) {
+        GLES20.glUniform3f(
+          uEmissive,
+          r(emissiveHex) * emissiveStrength,
+          g(emissiveHex) * emissiveStrength,
+          b(emissiveHex) * emissiveStrength
+        )
+      } else {
+        GLES20.glUniform3f(uEmissive, 0f, 0f, 0f)
+      }
+    }
+    if (uAlpha >= 0) GLES20.glUniform1f(uAlpha, alpha)
+
+    val buf = skinBuffer.glBuffer
+    val stride = Mesh3D.STRIDE_BYTES
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    buf.position(0)
+    GLES20.glEnableVertexAttribArray(posAttr)
+    GLES20.glVertexAttribPointer(posAttr, 3, GLES20.GL_FLOAT, false, stride, buf)
+    if (normAttr >= 0) {
+      buf.position(3)
+      GLES20.glEnableVertexAttribArray(normAttr)
+      GLES20.glVertexAttribPointer(normAttr, 3, GLES20.GL_FLOAT, false, stride, buf)
+    }
+    if (colAttr >= 0) {
+      buf.position(6)
+      GLES20.glEnableVertexAttribArray(colAttr)
+      GLES20.glVertexAttribPointer(colAttr, 3, GLES20.GL_FLOAT, false, stride, buf)
+    }
+    if (indexBuffer != null && indexCount > 0) {
+      indexBuffer.position(0)
+      GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, indexBuffer)
+    } else {
+      GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, skinBuffer.data.vertexCount)
+    }
   }
 
   fun draw(

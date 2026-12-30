@@ -58,7 +58,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   val engine = RaceEngine(
     sound = sound,
     onHudUpdate = { snapshot -> _uiState.update { it.copy(hud = snapshot) } },
-    onRaceFinished = { rawResult -> handleRaceFinished(rawResult) }
+    onRaceFinished = { rawResult -> handleRaceFinished(rawResult) },
+    assetManager = application.assets
   )
 
   init {

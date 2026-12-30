@@ -1,18 +1,23 @@
 package com.example.game.engine
 
+import android.content.res.AssetManager
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.example.game.asset.CharacterAssetRepository
+import com.example.game.asset.ValidatedCharacterAsset
 import com.example.game.audio.SoundEngine
 import com.example.game.gl.MaterialKind
 import com.example.game.gl.Mesh3D
 import com.example.game.gl.ParticleSystem3D
 import com.example.game.gl.ProceduralTextures
 import com.example.game.gl.RenderContext
+import com.example.game.gl.RiggedCharacterRenderer
 import com.example.game.gl.ShaderProgram
 import com.example.game.gl.SharedMeshes
 import com.example.game.gl.TrackWorld3D
-import com.example.game.gl.UnicornRenderer3D
+import com.example.game.rig.CharacterAnimator
+import com.example.game.rig.CpuSkinningBuffer
 import com.example.game.model.EliminationCompetitor
 import com.example.game.model.GameCatalog
 import com.example.game.model.GraphicsQuality
@@ -77,13 +82,15 @@ private data class RacerEntity(
   var aiBoostTimer: Float = 0f,
   var finished: Boolean = false,
   var finishTime: Float = 0f,
-  var rank: Int = 1
+  var rank: Int = 1,
+  val animator: CharacterAnimator = CharacterAnimator()
 )
 
 class RaceEngine(
   private val sound: SoundEngine,
   private val onHudUpdate: (HudSnapshot) -> Unit,
-  private val onRaceFinished: (RaceResult) -> Unit
+  private val onRaceFinished: (RaceResult) -> Unit,
+  assetManager: AssetManager? = null
 ) : GLSurfaceView.Renderer {
 
   private enum class Mode { SHOWCASE, STUDIO, COUNTDOWN, RACING, PAUSED, FINISHED }
@@ -130,6 +137,13 @@ class RaceEngine(
   private var showcaseRider = GameCatalog.riders.first()
   private var showcaseRiderCustom: RiderCustomization? = null
   private var showcaseUnicornCustom: UnicornCustomization? = null
+  private val showcaseAnimator = CharacterAnimator()
+
+  private val characterAssets = CharacterAssetRepository(assetManager)
+  private var extUnicornAsset: ValidatedCharacterAsset? = null
+  private var extRiderAsset: ValidatedCharacterAsset? = null
+  private var extUnicornSkin: CpuSkinningBuffer? = null
+  private var extRiderSkin: CpuSkinningBuffer? = null
 
   private var trackWorld: TrackWorld3D? = null
   private val racers = ArrayList<RacerEntity>(6)
@@ -177,6 +191,7 @@ class RaceEngine(
       showcaseRider = rider
       showcaseRiderCustom = riderCustom
       showcaseUnicornCustom = unicornCustom
+      showcaseAnimator.reset()
       mode = if (studioMode) Mode.STUDIO else Mode.SHOWCASE
       trackWorld?.dispose()
       trackWorld = null
@@ -375,6 +390,11 @@ class RaceEngine(
     proceduralTextures = ProceduralTextures()
     renderCtx = RenderContext(litShader, shadowShader, volumetricShader, proceduralTextures)
     renderCtx.shadowsEnabled = quality.enableShadows
+    // Optional external URR1 character assets (returns null cleanly when unbundled)
+    extUnicornAsset = characterAssets.getUnicornAsset()
+    extRiderAsset = characterAssets.getRiderAsset()
+    extUnicornSkin = extUnicornAsset?.createSkinningBuffer()
+    extRiderSkin = extRiderAsset?.createSkinningBuffer()
     lastNanoTime = System.nanoTime()
   }
 
@@ -875,9 +895,23 @@ class RaceEngine(
       val uCustom = if (studioShowBefore) null else showcaseUnicornCustom
       renderCtx.push()
       renderCtx.translate(0f, 0.35f, 0f)
-      UnicornRenderer3D.drawUnicornWithRider(
-        renderCtx, showcaseUnicorn, showcaseRider, elapsedTime, 0.24f, false, false, 0f,
-        riderCustom = rCustom, unicornCustom = uCustom
+      RiggedCharacterRenderer.drawUnicornWithRider(
+        rc = renderCtx,
+        animator = showcaseAnimator,
+        unicorn = showcaseUnicorn,
+        rider = showcaseRider,
+        time = elapsedTime,
+        speedRatio = 0.24f,
+        isBoosting = false,
+        isFlying = false,
+        leanDeg = 0f,
+        quality = quality,
+        riderCustom = rCustom,
+        unicornCustom = uCustom,
+        externalUnicornAsset = extUnicornAsset,
+        externalRiderAsset = extRiderAsset,
+        externalUnicornSkinBuffer = extUnicornSkin,
+        externalRiderSkinBuffer = extRiderSkin
       )
       renderCtx.pop()
 
@@ -905,18 +939,24 @@ class RaceEngine(
         renderCtx.push()
         renderCtx.translate(wx, f.y, wz)
         renderCtx.rotateY(yaw)
-        UnicornRenderer3D.drawUnicornWithRider(
-          renderCtx,
-          r.unicorn,
-          r.rider,
-          elapsedTime,
-          speedRatio,
-          r.isBoosting || r.padBoostTimer > 0f,
-          r.isFlying,
-          leanDeg,
+        RiggedCharacterRenderer.drawUnicornWithRider(
+          rc = renderCtx,
+          animator = r.animator,
+          unicorn = r.unicorn,
+          rider = r.rider,
+          time = elapsedTime,
+          speedRatio = speedRatio,
+          isBoosting = r.isBoosting || r.padBoostTimer > 0f,
+          isFlying = r.isFlying,
+          leanDeg = leanDeg,
           accelPitchBias = accelBias,
+          quality = quality,
           riderCustom = r.riderCustom,
-          unicornCustom = r.unicornCustom
+          unicornCustom = r.unicornCustom,
+          externalUnicornAsset = extUnicornAsset,
+          externalRiderAsset = extRiderAsset,
+          externalUnicornSkinBuffer = extUnicornSkin,
+          externalRiderSkinBuffer = extRiderSkin
         )
         renderCtx.pop()
       }
