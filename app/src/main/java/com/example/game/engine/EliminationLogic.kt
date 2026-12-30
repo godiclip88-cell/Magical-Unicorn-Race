@@ -3,11 +3,13 @@ package com.example.game.engine
 import com.example.game.model.ChampionshipPhase
 import com.example.game.model.ChampionshipReward
 import com.example.game.model.ChampionshipStanding
+import com.example.game.model.ChampionshipTierDef
 import com.example.game.model.EliminationChampionshipState
 import com.example.game.model.EliminationCompetitor
 import com.example.game.model.EliminationRecord
 import com.example.game.model.EliminationRoundResult
 import com.example.game.model.GameCatalog
+import com.example.game.model.PlayerSaveState
 import com.example.game.model.RacerFinishEntry
 import com.example.game.model.RiderDef
 import com.example.game.model.TrackDef
@@ -55,7 +57,8 @@ object EliminationLogic {
     playerUnicorn: UnicornDef,
     playerRider: RiderDef,
     playerCustomName: String,
-    championshipId: String = "champ_${UUID.randomUUID().toString().take(8)}"
+    championshipId: String = "champ_${UUID.randomUUID().toString().take(8)}",
+    tier: ChampionshipTierDef = ChampionshipProgression.royalTier
   ): EliminationChampionshipState {
     val chosenTracks = tracks.distinctBy { it.id }.take(TOTAL_ROUNDS).toMutableList()
     if (chosenTracks.size < TOTAL_ROUNDS) {
@@ -101,7 +104,32 @@ object EliminationLogic {
       tracks = chosenTracks,
       currentRound = 1,
       phase = ChampionshipPhase.PARTICIPANTS,
-      competitors = competitors
+      competitors = competitors,
+      tierId = tier.id
+    )
+  }
+
+  /**
+   * Progression-guarded entry point. Returns null if [tier] is locked for [save],
+   * preventing direct entry into locked championships.
+   */
+  fun createChampionshipIfUnlocked(
+    tier: ChampionshipTierDef,
+    tracks: List<TrackDef>,
+    playerUnicorn: UnicornDef,
+    playerRider: RiderDef,
+    playerCustomName: String,
+    save: PlayerSaveState,
+    championshipId: String = "champ_${UUID.randomUUID().toString().take(8)}"
+  ): EliminationChampionshipState? {
+    if (!ChampionshipProgression.canEnterTier(tier.id, save)) return null
+    return createChampionship(
+      tracks = tracks,
+      playerUnicorn = playerUnicorn,
+      playerRider = playerRider,
+      playerCustomName = playerCustomName,
+      championshipId = championshipId,
+      tier = tier
     )
   }
 
@@ -253,7 +281,8 @@ object EliminationLogic {
     val finishedAllThree = roundNumber >= TOTAL_ROUNDS || playerOut
     val finalPodium = if (roundNumber >= TOTAL_ROUNDS) advancing.take(3) else emptyList()
 
-    val reward = buildReward(state.championshipId, finalPodium, playerOut, roundNumber)
+    val tier = ChampionshipProgression.tierById(state.tierId)
+    val reward = buildReward(state.championshipId, tier, finalPodium, playerOut, roundNumber)
 
     return state.copy(
       currentRound = if (finishedAllThree) roundNumber else roundNumber + 1,
@@ -273,6 +302,7 @@ object EliminationLogic {
 
   private fun buildReward(
     championshipId: String,
+    tier: ChampionshipTierDef,
     finalPodium: List<EliminationCompetitor>,
     playerOut: Boolean,
     roundNumber: Int
@@ -281,31 +311,31 @@ object EliminationLogic {
     return when (playerStanding) {
       0 -> ChampionshipReward(
         championshipId = championshipId,
-        bonusCoins = GOLD_BONUS_COINS,
-        bonusTrophies = GOLD_BONUS_TROPHIES,
+        bonusCoins = tier.goldBonusCoins,
+        bonusTrophies = tier.goldBonusTrophies,
         medalTier = "GOLD",
-        trophyName = "Gold Championship Trophy",
-        unlocksChampionAchievement = true
+        trophyName = if (tier.unlocksChampionAchievement) "Gold Championship Trophy" else "${tier.shortName} Gold Trophy",
+        unlocksChampionAchievement = tier.unlocksChampionAchievement
       )
       1 -> ChampionshipReward(
         championshipId = championshipId,
-        bonusCoins = SILVER_BONUS_COINS,
-        bonusTrophies = SILVER_BONUS_TROPHIES,
+        bonusCoins = tier.silverBonusCoins,
+        bonusTrophies = tier.silverBonusTrophies,
         medalTier = "SILVER",
-        trophyName = "Silver Championship Trophy",
+        trophyName = if (tier.unlocksChampionAchievement) "Silver Championship Trophy" else "${tier.shortName} Silver Trophy",
         unlocksChampionAchievement = false
       )
       2 -> ChampionshipReward(
         championshipId = championshipId,
-        bonusCoins = BRONZE_BONUS_COINS,
-        bonusTrophies = BRONZE_BONUS_TROPHIES,
+        bonusCoins = tier.bronzeBonusCoins,
+        bonusTrophies = tier.bronzeBonusTrophies,
         medalTier = "BRONZE",
-        trophyName = "Bronze Championship Trophy",
+        trophyName = if (tier.unlocksChampionAchievement) "Bronze Championship Trophy" else "${tier.shortName} Bronze Trophy",
         unlocksChampionAchievement = false
       )
       else -> ChampionshipReward(
         championshipId = championshipId,
-        bonusCoins = if (playerOut) PARTICIPATION_COINS_PER_ROUND * roundNumber else 0,
+        bonusCoins = if (playerOut) tier.participationCoinsPerRound * roundNumber else 0,
         bonusTrophies = 0,
         medalTier = "",
         trophyName = "",

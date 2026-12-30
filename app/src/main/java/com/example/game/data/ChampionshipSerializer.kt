@@ -1,5 +1,6 @@
 package com.example.game.data
 
+import com.example.game.engine.ChampionshipProgression
 import com.example.game.engine.EliminationLogic
 import com.example.game.model.ChampionshipPhase
 import com.example.game.model.ChampionshipReward
@@ -51,6 +52,7 @@ object ChampionshipSerializer {
     val lines = ArrayList<String>()
     lines.add(VERSION)
     lines.add("id=${esc(state.championshipId)}")
+    lines.add("tierId=${esc(state.tierId)}")
     lines.add("round=${state.currentRound}")
     lines.add("phase=${state.phase.name}")
     lines.add("complete=${state.isComplete}")
@@ -123,6 +125,7 @@ object ChampionshipSerializer {
       if (lines.firstOrNull() != VERSION) return null
 
       var champId = ""
+      var tierId = ChampionshipProgression.ROYAL_TIER_ID
       var currentRound = 1
       var phase = ChampionshipPhase.SETUP
       var isComplete = false
@@ -145,6 +148,7 @@ object ChampionshipSerializer {
         val value = line.substring(eqIdx + 1)
         when (key) {
           "id" -> champId = unesc(value)
+          "tierId" -> tierId = unesc(value).ifBlank { ChampionshipProgression.ROYAL_TIER_ID }
           "round" -> currentRound = (value.toIntOrNull() ?: 1).coerceIn(1, EliminationLogic.TOTAL_ROUNDS)
           "phase" -> phase = runCatching { ChampionshipPhase.valueOf(value) }.getOrDefault(ChampionshipPhase.SETUP)
           "complete" -> isComplete = value.toBoolean()
@@ -244,7 +248,8 @@ object ChampionshipSerializer {
         rewardClaimed = rewardClaimed,
         bonusCoins = bonusCoins,
         trophyAwarded = trophyAwarded,
-        isComplete = isComplete
+        isComplete = isComplete,
+        tierId = tierId
       )
     }.getOrNull()
   }

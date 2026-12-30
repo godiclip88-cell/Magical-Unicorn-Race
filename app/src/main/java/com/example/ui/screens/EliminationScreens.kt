@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.GameUiState
+import com.example.game.engine.ChampionshipProgression
 import com.example.game.engine.EliminationLogic
 import com.example.ui.components.RoyalCard
 import com.example.ui.components.RoyalGradientButton
@@ -83,16 +84,17 @@ fun EliminationRoundResultScreen(
             .verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+          val tier = ChampionshipProgression.tierById(champ.tierId)
           Text(
-            text = "Round ${round.roundNumber} of 3 Complete!",
-            fontSize = 22.sp,
+            text = "${tier.name} • Round ${round.roundNumber} of 3",
+            fontSize = 20.sp,
             fontWeight = FontWeight.Black,
             color = RoyalPurple,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
           )
           Text(
-            text = "Track: ${round.track.name}",
+            text = "Track: ${round.track.name} • ${tier.difficultyLabel} AI",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = DeepPlum.copy(alpha = 0.8f),
@@ -242,9 +244,10 @@ fun ChampionshipResultsScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
+        val finalTier = ChampionshipProgression.tierById(champ.tierId)
         Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = GoldenLight, modifier = Modifier.size(48.dp))
-        Text("Championship Final Podium", fontSize = 23.sp, fontWeight = FontWeight.Black, color = RoyalPurple, textAlign = TextAlign.Center)
-        Text("3 Consecutive Rounds Complete • Ranked by Points -> Time -> Best Rank", fontSize = 11.sp, color = DeepPlum.copy(alpha = 0.8f), textAlign = TextAlign.Center)
+        Text("${finalTier.shortName} Final Podium", fontSize = 23.sp, fontWeight = FontWeight.Black, color = RoyalPurple, textAlign = TextAlign.Center)
+        Text("${finalTier.name} • Ranked by Points -> Time -> Best Rank", fontSize = 11.sp, color = DeepPlum.copy(alpha = 0.8f), textAlign = TextAlign.Center)
 
         if (podium.isNotEmpty()) {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

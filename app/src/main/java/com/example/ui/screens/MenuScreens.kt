@@ -172,16 +172,29 @@ fun MainMenuScreen(
             Spacer(Modifier.width(4.dp))
             Text("RACE NOW", fontWeight = FontWeight.Black, fontSize = 14.sp)
           }
+          val royalStatus = com.example.game.engine.ChampionshipProgression.evaluateTierStatus(
+            com.example.game.engine.ChampionshipProgression.royalTier,
+            uiState.save
+          )
+          val playerLvl = uiState.save.playerLevel()
           RoyalGradientButton(
             onClick = { onNavigate(GameScreen.ELIMINATION_SETUP) },
             isPrimary = false,
             isGold = true,
             modifier = Modifier.weight(1.1f).testTag("nav_elimination_button"),
-            contentPadding = PaddingValues(vertical = 12.dp)
+            contentPadding = PaddingValues(vertical = 8.dp, horizontal = 8.dp)
           ) {
-            Icon(Icons.Filled.MilitaryTech, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.MilitaryTech, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Elimination", fontWeight = FontWeight.Black, fontSize = 13.sp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text("Championships", fontWeight = FontWeight.Black, fontSize = 12.sp, maxLines = 1)
+              Text(
+                text = if (royalStatus.isUnlocked) "Royal Open • Lv $playerLvl" else "Royal Lv ${royalStatus.tier.minPlayerLevel} • You Lv $playerLvl",
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+                maxLines = 1
+              )
+            }
           }
         }
 

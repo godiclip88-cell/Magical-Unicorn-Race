@@ -324,6 +324,37 @@ data class EliminationRoundResult(
   val playerEliminated: Boolean
 )
 
+data class ChampionshipTierDef(
+  val id: String,
+  val name: String,
+  val shortName: String,
+  val tierOrder: Int,
+  val difficultyLabel: String,
+  val description: String,
+  val minPlayerLevel: Int,
+  val minRacesCompleted: Int,
+  val minTrophies: Int,
+  val minCompletedTournaments: Int,
+  val minUnlockedTracks: Int,
+  val aiStrengthScale: Float,
+  val goldBonusCoins: Int,
+  val silverBonusCoins: Int,
+  val bronzeBonusCoins: Int,
+  val goldBonusTrophies: Int,
+  val silverBonusTrophies: Int,
+  val bronzeBonusTrophies: Int,
+  val participationCoinsPerRound: Int,
+  val unlocksChampionAchievement: Boolean,
+  val recommendedTrackIds: List<String>
+)
+
+data class ChampionshipTierStatus(
+  val tier: ChampionshipTierDef,
+  val isUnlocked: Boolean,
+  val progressFraction: Float,
+  val missingRequirements: List<String>
+)
+
 data class EliminationChampionshipState(
   val championshipId: String = "champ_default",
   val tracks: List<TrackDef>,
@@ -339,7 +370,8 @@ data class EliminationChampionshipState(
   val rewardClaimed: Boolean = false,
   val bonusCoins: Int = 0,
   val trophyAwarded: String = "",
-  val isComplete: Boolean = false
+  val isComplete: Boolean = false,
+  val tierId: String = "royal_elimination"
 )
 
 data class PlayerSaveState(
@@ -377,6 +409,10 @@ data class PlayerSaveState(
   val cameraShakeEnabled: Boolean = true,
   val graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH
 ) {
+  fun playerLevel(): Int = (1 + totalXp / 300).coerceAtLeast(1)
+
+  fun levelXpProgress(): Float = ((totalXp % 300) / 300f).coerceIn(0f, 1f)
+
   fun upgradeLevel(key: String): Int = when (key) {
     "speed" -> upgradeSpeed
     "acceleration" -> upgradeAcceleration

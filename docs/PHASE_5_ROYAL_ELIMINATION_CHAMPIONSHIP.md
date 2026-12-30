@@ -96,3 +96,20 @@ Unit tests in `app/src/test/java/com/example/Phase5ChampionshipSystemTest.kt` co
 
 - **Player-elimination early finish**: Consistent with existing game flow, if the player is eliminated in Round 1 or 2, the championship concludes immediately with their participation reward rather than simulating AI-only remaining rounds.
 - **No device UI automation**: Because this build environment has no emulator/ADB, visual layout checking, touch ergonomics, and full Activity restart flows should still be verified on a physical device in the next phase.
+
+## 10. Progressive Championship Tiers & Unlock Rules
+
+All unlock checks dynamically reuse the existing player level formula on `PlayerSaveState` (`playerLevel() = (1 + totalXp / 300).coerceAtLeast(1)`), with no second level system and no DataStore schema migration:
+
+| Tier | Name | Unlock Requirements | AI Scale | Gold / Silver / Bronze Coins | Trophies (1st/2nd/3rd) | Participation / Round |
+|---|---|---|---|---|---|---|
+| 1 | Beginner Racing | Lv 1, 0 races, 0 trophies, 0 cups, 2 tracks (Open) | 0.88x | 360 / 220 / 140 | 1 / 0 / 0 | 50 |
+| 2 | Amateur Championship | Lv 2, 2 races, 1 trophy, 0 cups, 2 tracks | 0.94x | 480 / 300 / 190 | 1 / 0 / 0 | 70 |
+| 3 | Advanced Championship | Lv 4, 5 races, 2 trophies, 1 cup, 3 tracks | 1.00x | 620 / 380 / 240 | 1 / 1 / 0 | 90 |
+| 4 | Professional Championship | Lv 6, 8 races, 4 trophies, 2 cups, 4 tracks | 1.06x | 740 / 450 / 280 | 2 / 1 / 0 | 105 |
+| 5 | Royal Elimination Championship | Lv 8, 12 races, 6 trophies, 2 cups, 5 tracks | 1.12x | 850 / 520 / 320 | 2 / 1 / 0 | 120 |
+
+- **Royal Economy Preserved**: Tier 5 preserves exact Phase 5 reward values and is the only tier that increments `championshipWins` and unlocks the `champ_winner` achievement.
+- **Entry Enforcement**: `EliminationLogic.createChampionshipIfUnlocked(...)` rejects locked tier entry even if invoked directly.
+- **Backward Compatibility**: `ChampionshipSerializer` persists an optional `tierId=` line; older saved championships without `tierId` safely decode as `royal_elimination`.
+

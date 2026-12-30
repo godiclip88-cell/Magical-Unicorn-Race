@@ -272,6 +272,7 @@ fun UnicornRoyalRacingRoot(
           )
           GameScreen.ELIMINATION_SETUP -> EliminationSetupScreen(
             uiState = uiState,
+            onSelectTier = viewModel::selectChampionshipTier,
             onToggleTrack = viewModel::toggleEliminationTrackSelection,
             onRandomizeTracks = viewModel::randomizeEliminationTracks,
             onStartChampionship = viewModel::prepareEliminationParticipants,

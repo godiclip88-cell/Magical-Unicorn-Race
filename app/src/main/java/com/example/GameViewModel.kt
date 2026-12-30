@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.SoundEngine
 import com.example.game.data.GamePreferencesRepository
+import com.example.game.engine.ChampionshipProgression
 import com.example.game.engine.EliminationLogic
 import com.example.game.engine.RaceEngine
 import com.example.game.model.ActiveTournament
@@ -44,6 +45,7 @@ data class GameUiState(
   val studioShowBefore: Boolean = false,
   val studioZoom: Float = 1.0f,
   val selectedEliminationTrackIds: List<String> = listOf("royal_garden", "rainbow_kingdom", "cloud_palace"),
+  val selectedChampionshipTierId: String = ChampionshipProgression.BEGINNER_TIER_ID,
   val raceResult: RaceResult? = null,
   val isMutedAll: Boolean = false
 )
@@ -85,6 +87,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           savedChampionship = restoredChamp,
           draftRiderCustom = loaded.riderCustom,
           draftUnicornCustom = loaded.unicornCustom,
+          selectedChampionshipTierId = ChampionshipProgression.highestUnlockedTier(loaded).id,
           loadingProgress = 0.65f
         )
       }
@@ -327,7 +330,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     launchRace(firstTrack, aiScale = 1.0f)
   }
 
-  // ---- Royal Elimination Championship (3 rounds, 6->5->4->3, NO 4th race) ----
+  // ---- Progressive Championship Tiers & Royal Elimination (3 rounds, 6->5->4->3, NO 4th race) ----
+  fun selectChampionshipTier(tierId: String) {
+    val tier = ChampionshipProgression.tiers.find { it.id == tierId } ?: return
+    val save = _uiState.value.save
+    sound.playButton()
+    val unlocked = ChampionshipProgression.canEnterTier(tierId, save)
+    _uiState.update {
+      it.copy(
+        selectedChampionshipTierId = tierId,
+        selectedEliminationTrackIds = if (unlocked) tier.recommendedTrackIds else it.selectedEliminationTrackIds
+      )
+    }
+  }
+
   fun toggleEliminationTrackSelection(trackId: String) {
     val cur = _uiState.value.selectedEliminationTrackIds.toMutableList()
     if (trackId in cur) {
@@ -349,16 +365,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun prepareEliminationParticipants() {
-    sound.playButton()
     val state = _uiState.value
     val save = state.save
+    val tier = ChampionshipProgression.tierByIdOrBeginner(state.selectedChampionshipTierId)
     val tracks = state.selectedEliminationTrackIds.map { GameCatalog.trackById(it) }
-    val champ = EliminationLogic.createChampionship(
+    val champ = EliminationLogic.createChampionshipIfUnlocked(
+      tier = tier,
       tracks = tracks,
       playerUnicorn = GameCatalog.unicornById(save.selectedUnicorn),
       playerRider = GameCatalog.riderById(save.selectedRider),
-      playerCustomName = save.riderCustom.customName
-    )
+      playerCustomName = save.riderCustom.customName,
+      save = save
+    ) ?: return
+    sound.playButton()
     engine.showShowcase(
       GameCatalog.unicornById(save.selectedUnicorn),
       GameCatalog.riderById(save.selectedRider),
@@ -447,9 +466,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     sound.playButton()
     val racingState = EliminationLogic.beginRoundRace(champ)
     val nextTrack = racingState.tracks[(racingState.currentRound - 1).coerceIn(0, racingState.tracks.lastIndex)]
+    val tier = ChampionshipProgression.tierById(racingState.tierId)
+    val aiScale = tier.aiStrengthScale + (racingState.currentRound - 1) * 0.04f
     persistChampionship(racingState)
     _uiState.update { it.copy(activeElimination = racingState, savedChampionship = racingState) }
-    launchRace(nextTrack, aiScale = 1.0f + (racingState.currentRound - 1) * 0.04f, elimination = racingState)
+    launchRace(nextTrack, aiScale = aiScale, elimination = racingState)
   }
 
   fun proceedFromEliminationRound() {
@@ -609,7 +630,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           screen = GameScreen.MENU,
           activeTournament = null,
           activeElimination = null,
-          savedChampionship = null
+          savedChampionship = null,
+          selectedChampionshipTierId = ChampionshipProgression.BEGINNER_TIER_ID,
+          selectedEliminationTrackIds = ChampionshipProgression.beginnerTier.recommendedTrackIds
         )
       }
     }
@@ -652,7 +675,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           totalCoins += rewardToGrant.bonusCoins
           trophiesEarned += rewardToGrant.bonusTrophies
           when (rewardToGrant.medalTier) {
-            "GOLD" -> { gold++; champWins++ }
+            "GOLD" -> {
+              gold++
+              if (rewardToGrant.unlocksChampionAchievement) champWins++
+            }
             "SILVER" -> silver++
             "BRONZE" -> bronze++
           }

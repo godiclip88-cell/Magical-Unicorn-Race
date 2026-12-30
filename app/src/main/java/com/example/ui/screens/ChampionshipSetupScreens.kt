@@ -29,9 +29,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +48,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.GameUiState
+import com.example.game.engine.ChampionshipProgression
 import com.example.game.engine.EliminationLogic
+import com.example.game.model.ChampionshipTierStatus
 import com.example.game.model.GameCatalog
 import com.example.ui.components.RoyalCard
 import com.example.ui.components.RoyalGradientButton
@@ -62,6 +66,7 @@ import com.example.ui.theme.SkyBlue
 @Composable
 fun EliminationSetupScreen(
   uiState: GameUiState,
+  onSelectTier: (String) -> Unit,
   onToggleTrack: (String) -> Unit,
   onRandomizeTracks: () -> Unit,
   onStartChampionship: () -> Unit,
@@ -70,115 +75,165 @@ fun EliminationSetupScreen(
   onBack: () -> Unit
 ) {
   BackHandler(onBack = onBack)
+  val save = uiState.save
+  val playerLevel = save.playerLevel()
+  val tierStatuses = ChampionshipProgression.evaluateAll(save)
+  val selectedStatus = tierStatuses.find { it.tier.id == uiState.selectedChampionshipTierId }
+    ?: tierStatuses.first()
+  val selectedTier = selectedStatus.tier
   val picked = uiState.selectedEliminationTrackIds
-  val canStart = picked.size == EliminationLogic.TOTAL_ROUNDS
+  val canStart = selectedStatus.isUnlocked && picked.size == EliminationLogic.TOTAL_ROUNDS
   val saved = uiState.savedChampionship?.takeIf { !it.isComplete }
 
   Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
     RoyalCard(modifier = Modifier.widthIn(max = 780.dp).fillMaxSize()) {
       Column(modifier = Modifier.padding(16.dp)) {
-        SubScreenHeader("Royal Elimination Championship", onBack)
+        SubScreenHeader("Championships • Lv $playerLevel", onBack)
 
-        if (saved != null) {
-          val activeCount = EliminationLogic.activeCompetitors(saved).size
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = GoldenLight.copy(alpha = 0.28f),
-            border = BorderStroke(2.dp, GoldenLight),
-            modifier = Modifier.fillMaxWidth()
-          ) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+          if (saved != null) {
+            item(key = "resume_banner") {
+              val activeCount = EliminationLogic.activeCompetitors(saved).size
+              val savedTier = ChampionshipProgression.tierById(saved.tierId)
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = GoldenLight.copy(alpha = 0.28f),
+                border = BorderStroke(2.dp, GoldenLight),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  modifier = Modifier.padding(12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  Icon(Icons.Filled.Restore, contentDescription = null, tint = RoyalPurple, modifier = Modifier.size(26.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      "${savedTier.shortName} in Progress — Round ${saved.currentRound} of 3",
+                      fontWeight = FontWeight.Black,
+                      color = RoyalPurple,
+                      fontSize = 13.sp
+                    )
+                    Text(
+                      "$activeCount racers remaining • Saved progress ready",
+                      fontSize = 11.sp,
+                      color = DeepPlum.copy(alpha = 0.85f)
+                    )
+                  }
+                  RoyalGradientButton(
+                    onClick = onResumeChampionship,
+                    isPrimary = true,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("resume_championship_button")
+                  ) { Text("Resume", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) }
+                  RoyalGradientButton(
+                    onClick = onAbandonChampionship,
+                    isPrimary = false,
+                    isDanger = true,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("abandon_championship_button")
+                  ) { Text("Clear", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                }
+              }
+            }
+          }
+
+          item(key = "tier_header") {
             Row(
-              modifier = Modifier.padding(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              Icon(Icons.Filled.Restore, contentDescription = null, tint = RoyalPurple, modifier = Modifier.size(26.dp))
-              Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Championship Tiers (${tierStatuses.count { it.isUnlocked }}/${tierStatuses.size} Unlocked)",
+                fontWeight = FontWeight.ExtraBold,
+                color = DeepPlum,
+                fontSize = 13.sp
+              )
+              Text(
+                text = "${save.totalXp} XP • ${save.racesCompleted} Races • ${save.trophies}T",
+                fontWeight = FontWeight.Bold,
+                color = RoyalPurple,
+                fontSize = 10.sp
+              )
+            }
+          }
+
+          items(tierStatuses, key = { "tier_${it.tier.id}" }) { status ->
+            ChampionshipTierCard(
+              status = status,
+              isSelected = status.tier.id == selectedTier.id,
+              onSelect = { onSelectTier(status.tier.id) }
+            )
+          }
+
+          item(key = "rules_card") {
+            RoyalCard(highlighted = selectedStatus.isUnlocked) {
+              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                  "Championship in Progress — Round ${saved.currentRound} of 3",
+                  text = "${selectedTier.name} • ${selectedTier.difficultyLabel} AI (x${"%.2f".format(selectedTier.aiStrengthScale)})",
                   fontWeight = FontWeight.Black,
                   color = RoyalPurple,
                   fontSize = 13.sp
                 )
                 Text(
-                  "$activeCount racers remaining • Saved progress ready",
+                  "3 Rounds • 6 -> 5 -> 4 -> 3 Final Podium • If eliminated, championship ends immediately. No 4th race.",
                   fontSize = 11.sp,
-                  color = DeepPlum.copy(alpha = 0.85f)
+                  color = DeepPlum.copy(alpha = 0.85f),
+                  lineHeight = 15.sp
+                )
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                  RewardChip(
+                    "1st • ${selectedTier.goldBonusCoins}${if (selectedTier.goldBonusTrophies > 0) " + ${selectedTier.goldBonusTrophies}T" else ""}",
+                    Color(0xFFFFD54F),
+                    Modifier.weight(1f)
+                  )
+                  RewardChip(
+                    "2nd • ${selectedTier.silverBonusCoins}${if (selectedTier.silverBonusTrophies > 0) " + ${selectedTier.silverBonusTrophies}T" else ""}",
+                    Color(0xFFCFD8DC),
+                    Modifier.weight(1f)
+                  )
+                  RewardChip(
+                    "3rd • ${selectedTier.bronzeBonusCoins}",
+                    Color(0xFFD7A98C),
+                    Modifier.weight(1f)
+                  )
+                }
+                Text(
+                  "Scoring: 1st=100, 2nd=80, 3rd=60, 4th=40, 5th=20, 6th=10 • Tie-break: Points -> Time -> Best Rank",
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = RoyalPurple
                 )
               }
-              RoyalGradientButton(
-                onClick = onResumeChampionship,
-                isPrimary = true,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("resume_championship_button")
-              ) { Text("Resume", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) }
-              RoyalGradientButton(
-                onClick = onAbandonChampionship,
-                isPrimary = false,
-                isDanger = true,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("abandon_championship_button")
-              ) { Text("Clear", fontWeight = FontWeight.Bold, fontSize = 11.sp) }
             }
           }
-          Spacer(Modifier.height(10.dp))
-        }
 
-        RoyalCard(highlighted = true) {
-          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(
-              "3 Rounds • 6 -> 5 -> 4 -> 3 Final Podium • Free Entry",
-              fontWeight = FontWeight.Black,
-              color = RoyalPurple,
-              fontSize = 13.sp
-            )
-            Text(
-              "Round 1 eliminates 6th (5 advance) • Round 2 eliminates 5th (4 advance) • Round 3 eliminates 4th (Top 3 win Gold, Silver & Bronze!). No 4th race.",
-              fontSize = 11.sp,
-              color = DeepPlum.copy(alpha = 0.85f),
-              lineHeight = 15.sp
-            )
+          item(key = "tracks_header") {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(6.dp)
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              RewardChip("1st • ${EliminationLogic.GOLD_BONUS_COINS} + 2T", Color(0xFFFFD54F), Modifier.weight(1f))
-              RewardChip("2nd • ${EliminationLogic.SILVER_BONUS_COINS} + 1T", Color(0xFFCFD8DC), Modifier.weight(1f))
-              RewardChip("3rd • ${EliminationLogic.BRONZE_BONUS_COINS}", Color(0xFFD7A98C), Modifier.weight(1f))
+              Text("Choose 3 Distinct Tracks (${picked.size}/3)", fontWeight = FontWeight.ExtraBold, color = DeepPlum, fontSize = 13.sp)
+              RoyalGradientButton(
+                onClick = onRandomizeTracks,
+                enabled = selectedStatus.isUnlocked,
+                isPrimary = false,
+                isGold = true,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.widthIn(min = 120.dp).testTag("elim_random_button")
+              ) {
+                Icon(Icons.Filled.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Random 3", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              }
             }
-            Text(
-              "Scoring: 1st=100, 2nd=80, 3rd=60, 4th=40, 5th=20, 6th=10 • Tie-break: Points -> Time -> Best Rank",
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Bold,
-              color = RoyalPurple
-            )
           }
-        }
 
-        Spacer(Modifier.height(10.dp))
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text("Choose 3 Distinct Tracks (${picked.size}/3)", fontWeight = FontWeight.ExtraBold, color = DeepPlum, fontSize = 13.sp)
-          RoyalGradientButton(
-            onClick = onRandomizeTracks,
-            isPrimary = false,
-            isGold = true,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            modifier = Modifier.widthIn(min = 120.dp).testTag("elim_random_button")
-          ) {
-            Icon(Icons.Filled.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Random 3", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-          }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
           items(GameCatalog.tracks, key = { it.id }) { t ->
             val orderIdx = picked.indexOf(t.id)
             val isSelected = orderIdx >= 0
@@ -190,7 +245,7 @@ fun EliminationSetupScreen(
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .clickable { onToggleTrack(t.id) }
+                .clickable(enabled = selectedStatus.isUnlocked) { onToggleTrack(t.id) }
                 .testTag("elim_track_${t.id}")
             ) {
               Row(
@@ -220,13 +275,125 @@ fun EliminationSetupScreen(
         RoyalGradientButton(
           onClick = onStartChampionship,
           enabled = canStart,
-          isPrimary = true,
+          isPrimary = selectedStatus.isUnlocked,
           modifier = Modifier.fillMaxWidth().testTag("start_elimination_button")
         ) {
-          Icon(Icons.Filled.Group, contentDescription = null)
+          Icon(
+            imageVector = if (selectedStatus.isUnlocked) Icons.Filled.Group else Icons.Filled.Lock,
+            contentDescription = null
+          )
           Spacer(Modifier.width(6.dp))
-          Text("REVIEW 6 PARTICIPANTS & START", fontWeight = FontWeight.Black, fontSize = 14.sp)
+          Text(
+            text = if (selectedStatus.isUnlocked) {
+              "ENTER ${selectedTier.shortName.uppercase()} (6 RACERS)"
+            } else {
+              "LOCKED — REQUIRES LEVEL ${selectedTier.minPlayerLevel}"
+            },
+            fontWeight = FontWeight.Black,
+            fontSize = 13.sp
+          )
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ChampionshipTierCard(
+  status: ChampionshipTierStatus,
+  isSelected: Boolean,
+  onSelect: () -> Unit
+) {
+  val tier = status.tier
+  val unlocked = status.isUnlocked
+  val bg = when {
+    unlocked && isSelected -> GoldenLight.copy(alpha = 0.32f)
+    unlocked -> PearlWhite.copy(alpha = 0.94f)
+    isSelected -> Color(0xFFECE3F3)
+    else -> Color(0xFFF1ECF6).copy(alpha = 0.88f)
+  }
+  val borderColor = when {
+    unlocked && isSelected -> GoldenLight
+    unlocked -> RoyalPurple.copy(alpha = 0.32f)
+    isSelected -> RoyalPurple.copy(alpha = 0.65f)
+    else -> DeepPlum.copy(alpha = 0.2f)
+  }
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = bg,
+    border = BorderStroke(if (isSelected) 2.5.dp else 1.5.dp, borderColor),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(16.dp))
+      .clickable { onSelect() }
+      .testTag("champ_tier_${tier.id}")
+  ) {
+    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = if (unlocked) RoyalPurple else DeepPlum.copy(alpha = 0.25f),
+          modifier = Modifier.size(30.dp)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (unlocked) Icons.Filled.CheckCircle else Icons.Filled.Lock,
+              contentDescription = if (unlocked) "Unlocked" else "Locked",
+              tint = if (unlocked) GoldenLight else PearlWhite,
+              modifier = Modifier.size(17.dp)
+            )
+          }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "${tier.tierOrder}. ${tier.name}",
+            fontWeight = FontWeight.Black,
+            fontSize = 13.sp,
+            color = if (unlocked) RoyalPurple else DeepPlum.copy(alpha = 0.72f)
+          )
+          Text(
+            text = "${tier.difficultyLabel} • Gold +${tier.goldBonusCoins}c" +
+              (if (tier.goldBonusTrophies > 0) " +${tier.goldBonusTrophies}T" else ""),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (unlocked) DeepPlum.copy(alpha = 0.85f) else DeepPlum.copy(alpha = 0.6f)
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = if (unlocked) Color(0xFF2E7D32).copy(alpha = 0.16f) else Color(0xFFB71C1C).copy(alpha = 0.14f)
+        ) {
+          Text(
+            text = if (unlocked) "UNLOCKED" else "LV ${tier.minPlayerLevel}+",
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Black,
+            color = if (unlocked) Color(0xFF1B5E20) else Color(0xFF8E2438),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+          )
+        }
+      }
+
+      if (!unlocked) {
+        LinearProgressIndicator(
+          progress = { status.progressFraction },
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(999.dp)),
+          color = RoyalPurple.copy(alpha = 0.7f),
+          trackColor = DeepPlum.copy(alpha = 0.14f)
+        )
+        Text(
+          text = "Missing: ${status.missingRequirements.joinToString(" • ")}",
+          fontSize = 10.sp,
+          fontWeight = FontWeight.SemiBold,
+          color = Color(0xFF7B2D45),
+          lineHeight = 13.sp
+        )
       }
     }
   }
@@ -264,9 +431,10 @@ fun EliminationParticipantsScreen(
   Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
     RoyalCard(modifier = Modifier.widthIn(max = 680.dp).fillMaxSize()) {
       Column(modifier = Modifier.padding(16.dp)) {
-        SubScreenHeader("Championship Lineup (6 Racers)", onBack)
+        val tier = ChampionshipProgression.tierById(champ.tierId)
+        SubScreenHeader("${tier.shortName} Lineup (6 Racers)", onBack)
         Text(
-          text = "Your customized unicorn & rider appear live behind. Round 1 starts on ${champ.tracks.first().name}.",
+          text = "${tier.name} • ${tier.difficultyLabel} AI • Round 1 starts on ${champ.tracks.first().name}.",
           fontSize = 11.sp,
           color = DeepPlum.copy(alpha = 0.85f)
         )
@@ -385,9 +553,10 @@ fun EliminationRoundIntroScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
+        val roundTier = ChampionshipProgression.tierById(champ.tierId)
         Surface(shape = RoundedCornerShape(999.dp), color = RoyalPurple) {
           Text(
-            text = "ROUND $roundNum OF 3",
+            text = "${roundTier.shortName.uppercase()} • ROUND $roundNum OF 3",
             fontWeight = FontWeight.Black,
             fontSize = 12.sp,
             color = PearlWhite,

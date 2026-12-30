@@ -481,8 +481,8 @@ fun PlayerProfileScreen(
   BackHandler(onBack = onBack)
   val s = uiState.save
   var draftName by remember(s.riderCustom.customName) { mutableStateOf(s.riderCustom.customName) }
-  val playerLevel = (1 + s.totalXp / 300).coerceAtLeast(1)
-  val xpProgress = ((s.totalXp % 300) / 300f).coerceIn(0f, 1f)
+  val playerLevel = s.playerLevel()
+  val xpProgress = s.levelXpProgress()
 
   Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
     RoyalCard(modifier = Modifier.widthIn(max = 720.dp).fillMaxSize()) {
