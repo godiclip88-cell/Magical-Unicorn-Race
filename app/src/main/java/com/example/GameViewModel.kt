@@ -68,11 +68,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       sound.musicEnabled = loaded.musicEnabled
       sound.sfxEnabled = loaded.sfxEnabled
       engine.applyQuality(loaded.graphicsQuality, loaded.cameraShakeEnabled)
+      engine.setShowcaseTrack(loaded.selectedTrack)
       engine.showShowcase(
         GameCatalog.unicornById(loaded.selectedUnicorn),
         GameCatalog.riderById(loaded.selectedRider),
         loaded.riderCustom,
-        loaded.unicornCustom
+        loaded.unicornCustom,
+        trackId = loaded.selectedTrack
       )
       _uiState.update {
         it.copy(
@@ -112,7 +114,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           GameCatalog.riderById(save.selectedRider),
           save.riderCustom,
           save.unicornCustom,
-          studioMode = true
+          studioMode = true,
+          trackId = save.selectedTrack
         )
         return
       }
@@ -122,8 +125,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           GameCatalog.riderById(save.selectedRider),
           save.riderCustom,
           save.unicornCustom,
-          studioMode = false
+          studioMode = false,
+          trackId = save.selectedTrack
         )
+      }
+      GameScreen.TRACKS -> {
+        engine.setShowcaseTrack(save.selectedTrack)
       }
       else -> {}
     }
@@ -278,6 +285,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       else -> return
     }
     persistSave(nextSave)
+    engine.setShowcaseTrack(id)
     if (startImmediately && id in nextSave.unlockedTracks) startQuickRace(t)
   }
 

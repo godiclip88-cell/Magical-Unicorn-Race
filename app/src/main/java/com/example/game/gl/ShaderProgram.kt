@@ -171,6 +171,10 @@ class ShaderProgram(vertexCode: String, fragmentCode: String, val debugName: Str
       uniform vec3 uRimColor;
       uniform float uRimStrength;
       uniform float uUseWorldUV;
+      uniform vec3 uAmbientLow;
+      uniform vec3 uAmbientHigh;
+      uniform float uSaturation;
+      uniform float uWarmth;
       varying vec3 vNormal;
       varying vec3 vWorldPos;
       varying vec3 vLocalPos;
@@ -199,7 +203,7 @@ class ShaderProgram(vertexCode: String, fragmentCode: String, val debugName: Str
         float ndotl = max(dot(n, sun), 0.0);
         float wrapDiff = max((dot(n, sun) + 0.25) / 1.25, 0.0);
         float hemi = 0.5 + 0.5 * n.y;
-        vec3 skyAmbient = mix(vec3(0.56, 0.43, 0.72), vec3(1.0, 0.95, 0.97), hemi);
+        vec3 skyAmbient = mix(uAmbientLow, uAmbientHigh, hemi);
         vec3 sunLight = uSunColor * (mix(wrapDiff, ndotl, 0.55)) * 0.92;
 
         // Specular (GGX-inspired tight lobe controlled by roughness & metalness)
@@ -217,16 +221,17 @@ class ShaderProgram(vertexCode: String, fragmentCode: String, val debugName: Str
         vec3 rimLight = uRimColor * rim;
 
         vec3 diffuseCol = baseCol * (1.0 - uMetalness * 0.35);
-        vec3 lit = diffuseCol * (skyAmbient * 0.76 + sunLight) + spec + rimLight + uEmissive;
+        vec3 lit = diffuseCol * (skyAmbient * 0.78 + sunLight) + spec + rimLight + uEmissive;
 
         // Atmospheric distance fog
         float dist = length(uCameraPos - vWorldPos);
         float fogFactor = clamp(exp(-pow(dist * uFogDensity, 1.48)), 0.0, 1.0);
         vec3 finalCol = mix(uFogColor, lit, fogFactor);
 
-        // Soft dreamy fantasy color grading (golden highlights, lavender-rose lift)
+        // Environment-specific dreamy color grading (saturation & warm/cool balance)
         float luma = dot(finalCol, vec3(0.299, 0.587, 0.114));
-        vec3 graded = mix(vec3(luma), finalCol, 1.10);
+        vec3 graded = mix(vec3(luma), finalCol, uSaturation);
+        graded *= vec3(1.0 + uWarmth * 0.45, 1.0 + uWarmth * 0.10, 1.0 - uWarmth * 0.45);
         graded *= mix(vec3(1.02, 0.98, 1.04), vec3(1.04, 1.01, 0.97), clamp(luma, 0.0, 1.0));
         gl_FragColor = vec4(clamp(graded, 0.0, 1.0), uAlpha);
       }

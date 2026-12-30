@@ -59,6 +59,10 @@ class RenderContext(
   private val uRimColor = shader.uniform("uRimColor")
   private val uRimStrength = shader.uniform("uRimStrength")
   private val uUseWorldUV = shader.uniform("uUseWorldUV")
+  private val uAmbientLow = shader.uniform("uAmbientLow")
+  private val uAmbientHigh = shader.uniform("uAmbientHigh")
+  private val uSaturation = shader.uniform("uSaturation")
+  private val uWarmth = shader.uniform("uWarmth")
 
   private val shadowPosAttr = shadowShader.attrib("aPosition")
   private val shadowUMVP = shadowShader.uniform("uMVPMatrix")
@@ -106,7 +110,13 @@ class RenderContext(
     camX: Float, camY: Float, camZ: Float,
     fogColor: Int, fogDensity: Float,
     sunColor: Int = 0xFFFFE7B8.toInt(),
-    rimColor: Int = 0xFFFFD6EC.toInt()
+    rimColor: Int = 0xFFFFD6EC.toInt(),
+    sunDirX: Float = 0.48f, sunDirY: Float = 0.78f, sunDirZ: Float = 0.38f,
+    ambientLowColor: Int = 0xFF8F6EB8.toInt(),
+    ambientHighColor: Int = 0xFFFFF2F7.toInt(),
+    rimStrength: Float = 0.42f,
+    saturation: Float = 1.10f,
+    warmth: Float = 0.0f
   ) {
     System.arraycopy(vp, 0, vpMatrix, 0, 16)
     activeMaterial = null
@@ -114,10 +124,14 @@ class RenderContext(
     Matrix.setIdentityM(stack[0], 0)
     if (!shader.bind()) return
 
-    if (uSunDir >= 0) GLES20.glUniform3f(uSunDir, 0.48f, 0.78f, 0.38f)
+    if (uSunDir >= 0) GLES20.glUniform3f(uSunDir, sunDirX, sunDirY, sunDirZ)
     if (uSunColor >= 0) GLES20.glUniform3f(uSunColor, r(sunColor), g(sunColor), b(sunColor))
+    if (uAmbientLow >= 0) GLES20.glUniform3f(uAmbientLow, r(ambientLowColor), g(ambientLowColor), b(ambientLowColor))
+    if (uAmbientHigh >= 0) GLES20.glUniform3f(uAmbientHigh, r(ambientHighColor), g(ambientHighColor), b(ambientHighColor))
     if (uRimColor >= 0) GLES20.glUniform3f(uRimColor, r(rimColor), g(rimColor), b(rimColor))
-    if (uRimStrength >= 0) GLES20.glUniform1f(uRimStrength, 0.42f)
+    if (uRimStrength >= 0) GLES20.glUniform1f(uRimStrength, rimStrength)
+    if (uSaturation >= 0) GLES20.glUniform1f(uSaturation, saturation)
+    if (uWarmth >= 0) GLES20.glUniform1f(uWarmth, warmth)
     if (uCamPos >= 0) GLES20.glUniform3f(uCamPos, camX, camY, camZ)
     if (uFogColor >= 0) GLES20.glUniform3f(uFogColor, r(fogColor), g(fogColor), b(fogColor))
     if (uFogDensity >= 0) GLES20.glUniform1f(uFogDensity, fogDensity)

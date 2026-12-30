@@ -7,6 +7,8 @@ import android.opengl.Matrix
 import com.example.game.asset.CharacterAssetRepository
 import com.example.game.asset.ValidatedCharacterAsset
 import com.example.game.audio.SoundEngine
+import com.example.game.gl.EnvironmentLightingApplier
+import com.example.game.gl.EnvironmentManager
 import com.example.game.gl.MaterialKind
 import com.example.game.gl.Mesh3D
 import com.example.game.gl.ParticleSystem3D
@@ -15,7 +17,7 @@ import com.example.game.gl.RenderContext
 import com.example.game.gl.RiggedCharacterRenderer
 import com.example.game.gl.ShaderProgram
 import com.example.game.gl.SharedMeshes
-import com.example.game.gl.TrackWorld3D
+import com.example.game.gl.WorldRenderer3D
 import com.example.game.rig.CharacterAnimator
 import com.example.game.rig.CpuSkinningBuffer
 import com.example.game.model.EliminationCompetitor
@@ -145,7 +147,8 @@ class RaceEngine(
   private var extUnicornSkin: CpuSkinningBuffer? = null
   private var extRiderSkin: CpuSkinningBuffer? = null
 
-  private var trackWorld: TrackWorld3D? = null
+  private val envManager = EnvironmentManager()
+  private val trackWorld: WorldRenderer3D? get() = envManager.activeWorld
   private val racers = ArrayList<RacerEntity>(6)
   private val sortedRacers = ArrayList<RacerEntity>(6)
   private val rankComparator = Comparator<RacerEntity> { a, b ->
@@ -179,12 +182,19 @@ class RaceEngine(
   private var camX = 0f; private var camY = 4f; private var camZ = 8f
   private var lookX = 0f; private var lookY = 1.6f; private var lookZ = -10f
 
+  fun setShowcaseTrack(trackId: String) {
+    glActions.add {
+      envManager.selectShowcaseEnvironment(trackId)
+    }
+  }
+
   fun showShowcase(
     unicorn: UnicornDef,
     rider: RiderDef,
     riderCustom: RiderCustomization? = null,
     unicornCustom: UnicornCustomization? = null,
-    studioMode: Boolean = false
+    studioMode: Boolean = false,
+    trackId: String? = null
   ) {
     glActions.add {
       showcaseUnicorn = unicorn
@@ -192,9 +202,9 @@ class RaceEngine(
       showcaseRiderCustom = riderCustom
       showcaseUnicornCustom = unicornCustom
       showcaseAnimator.reset()
+      if (trackId != null) envManager.selectShowcaseEnvironment(trackId)
       mode = if (studioMode) Mode.STUDIO else Mode.SHOWCASE
-      trackWorld?.dispose()
-      trackWorld = null
+      envManager.releaseRaceEnvironment()
       racers.clear()
       sortedRacers.clear()
       player = null
@@ -228,8 +238,8 @@ class RaceEngine(
     cameraShakeEnabled = save.cameraShakeEnabled
 
     glActions.add {
-      trackWorld?.dispose()
-      trackWorld = TrackWorld3D(track, q.propDensity)
+      envManager.selectShowcaseEnvironment(track.id)
+      envManager.loadRaceEnvironment(track, q)
       racers.clear()
       sortedRacers.clear()
       raceTime = 0f
@@ -370,6 +380,7 @@ class RaceEngine(
 
   override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
     Mesh3D.onContextRecreated()
+    envManager.onContextRecreated()
     GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     GLES20.glEnable(GLES20.GL_BLEND)
     GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -465,17 +476,12 @@ class RaceEngine(
     val tw = trackWorld ?: return
     ambientPetalTimer -= dt
     if (ambientPetalTimer > 0f) return
-    ambientPetalTimer = if (quality == GraphicsQuality.LOW) 0.35f else 0.14f
+    ambientPetalTimer = tw.config.particleIntervalSec
 
     val f = tw.getFrameAtDistance((p.distance + 26f + Random.nextFloat() * 34f).coerceAtMost(tw.length))
     val spread = (Random.nextFloat() - 0.5f) * 20f
-    val col = when (tw.trackDef.id) {
-      "sakura_kingdom", "royal_garden" -> 0xFFFFB7C5.toInt()
-      "crystal_ice" -> 0xFFE3F6FF.toInt()
-      "crystal_ocean" -> 0xFF80DEEA.toInt()
-      "golden_desert" -> 0xFFF6D47C.toInt()
-      else -> tw.trackDef.accentColor
-    }
+    val colors = tw.env.atmosphere.petalColors
+    val col = if (colors.isNotEmpty()) colors[Random.nextInt(colors.size)] else tw.trackDef.accentColor
     particles.spawnAmbientPetal(f.x + f.rx * spread, f.y + 6f + Random.nextFloat() * 5f, f.z + f.rz * spread, col)
   }
 
@@ -607,7 +613,7 @@ class RaceEngine(
         if (r.hoofTimer <= 0f) {
           r.hoofTimer = 0.25f
           sound.playHoofbeat()
-          particles.spawnDust(wx, wy, wz, if (tw.trackDef.id == "crystal_ice") 0xFFE3F6FF.toInt() else 0xFFEEDBC5.toInt())
+          particles.spawnDust(wx, wy, wz, tw.env.atmosphere.dustColor)
         }
       }
 
@@ -848,10 +854,13 @@ class RaceEngine(
 
   private fun renderScene() {
     val tw = trackWorld
-    val fogColor = tw?.trackDef?.fogColor ?: 0xFFF6CDE2.toInt()
-    val sunColor = tw?.trackDef?.sunColor ?: 0xFFFFE7B8.toInt()
-    val rimColor = tw?.trackDef?.accentColor ?: 0xFFFFD6EC.toInt()
-    val fogDensity = if (mode == Mode.SHOWCASE || mode == Mode.STUDIO) 0.005f else 0.0019f
+    val activeEnv = if (mode == Mode.SHOWCASE || mode == Mode.STUDIO || tw == null) {
+      envManager.currentShowcaseEnvironment()
+    } else {
+      tw.env
+    }
+    val fogColor = activeEnv.lighting.fogColor
+    val fogDensityOverride = if (mode == Mode.SHOWCASE || mode == Mode.STUDIO) 0.0042f else null
 
     GLES20.glClearColor(
       ((fogColor shr 16) and 0xFF) / 255f,
@@ -861,32 +870,12 @@ class RaceEngine(
     )
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-    renderCtx.beginFrame(vpMatrix, camX, camY, camZ, fogColor, fogDensity, sunColor, rimColor)
+    EnvironmentLightingApplier.beginEnvironmentFrame(
+      renderCtx, vpMatrix, camX, camY, camZ, activeEnv, fogDensityOverride
+    )
 
     if (mode == Mode.SHOWCASE || mode == Mode.STUDIO) {
-      // Sunlit meadow podium & blossom showcase
-      renderCtx.push(); renderCtx.translate(0f, -0.25f, 0f); renderCtx.scale(54f, 0.5f, 54f)
-      renderCtx.draw(SharedMeshes.cylinder, 0xFF99D99E.toInt(), material = MaterialKind.TERRAIN); renderCtx.pop()
-
-      renderCtx.push(); renderCtx.translate(0f, 0.18f, 0f); renderCtx.scale(5.5f, 0.35f, 5.5f)
-      renderCtx.draw(SharedMeshes.cylinder, 0xFFFFF8F0.toInt(), material = MaterialKind.TERRAIN); renderCtx.pop()
-
-      renderCtx.push(); renderCtx.translate(0f, 0.36f, 0f); renderCtx.rotateX(90f); renderCtx.scale(5.4f, 5.4f, 1.5f)
-      renderCtx.draw(SharedMeshes.torusFull, 0xFFF6D47C.toInt(), 0xFFF6D47C.toInt(), 0.25f, material = MaterialKind.GOLD); renderCtx.pop()
-
-      for (i in 0 until 14) {
-        val a = (i / 14f) * (PI.toFloat() * 2f)
-        val dist = 3.7f + (i % 3) * 1.25f
-        renderCtx.push()
-        renderCtx.translate(cos(a) * dist, 0.2f, sin(a) * dist)
-        renderCtx.scale(0.55f, 0.45f, 0.55f)
-        renderCtx.draw(SharedMeshes.unitSphere, if (i % 2 == 0) 0xFFFF85B3.toInt() else 0xFFFFE066.toInt(), material = MaterialKind.COAT)
-        renderCtx.pop()
-      }
-
-      if (quality.enableVolumetrics) {
-        renderCtx.drawVolumetricBeam(0f, 5.2f, -3.5f, 0f, -12f, 5.6f, 12f, 0xFFFFE4A8.toInt(), 0.16f)
-      }
+      envManager.drawShowcaseBackdrop(renderCtx, elapsedTime, quality)
 
       // Soft contact shadow directly under the showcase unicorn
       renderCtx.drawShadowDisc(0f, 0.36f, 0f, 2.3f, 3.2f, 0.40f)
@@ -916,7 +905,7 @@ class RaceEngine(
       renderCtx.pop()
 
       if (quality.enablePostFx) {
-        drawPostFx(boostIntensity = 0f, flightIntensity = 0f, dofIntensity = 0.85f, tintHex = 0xFFF4A4C7.toInt())
+        drawPostFx(boostIntensity = 0f, flightIntensity = 0f, dofIntensity = 0.85f, tintHex = activeEnv.surface.accentColor)
       }
     } else if (tw != null) {
       val pDist = player?.distance ?: 0f
