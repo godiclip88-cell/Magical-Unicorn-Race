@@ -4,6 +4,13 @@ import android.content.res.AssetManager
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.example.game.ai.AiDecisionInput
+import com.example.game.ai.AiDecisionOutput
+import com.example.game.ai.AiDifficultyProfile
+import com.example.game.ai.AiPersonality
+import com.example.game.ai.AiRacingController
+import com.example.game.ai.RaceFairness
+import com.example.game.ai.RaceFinishGuard
 import com.example.game.asset.CharacterAssetRepository
 import com.example.game.asset.ValidatedCharacterAsset
 import com.example.game.audio.SoundEngine
@@ -64,6 +71,7 @@ private data class RacerEntity(
   val flightPower: Float,
   val flightDuration: Float,
   var distance: Float,
+  var prevDistance: Float = distance,
   var laneX: Float,
   var targetLaneX: Float,
   var speed: Float = 0f,
@@ -80,8 +88,12 @@ private data class RacerEntity(
   var slowTimer: Float = 0f,
   var coinsCollected: Int = 0,
   var hoofTimer: Float = 0f,
-  var aiDecisionTimer: Float = 0.5f,
+  val aiPersonality: AiPersonality = AiPersonality.BALANCED,
+  var aiDecisionTimer: Float = 0.4f,
   var aiBoostTimer: Float = 0f,
+  var aiBoostCooldown: Float = 0f,
+  var aiLaneChangeCooldown: Float = 0f,
+  var aiRngState: Int = 1337,
   var finished: Boolean = false,
   var finishTime: Float = 0f,
   var rank: Int = 1,
@@ -151,19 +163,25 @@ class RaceEngine(
   private val trackWorld: WorldRenderer3D? get() = envManager.activeWorld
   private val racers = ArrayList<RacerEntity>(6)
   private val sortedRacers = ArrayList<RacerEntity>(6)
+  private val aiController = AiRacingController()
+  private val aiInput = AiDecisionInput(maxCompetitors = 6, maxObstacles = 12, maxBoostPads = 8)
+  private val aiOutput = AiDecisionOutput()
+  private val finishGuard = RaceFinishGuard()
+  private var activeRaceSessionId = 0L
+  private var activeDifficulty = AiDifficultyProfile.ADVANCED
+  private var activeTrackDifficultyFactor = 1.0f
   private val rankComparator = Comparator<RacerEntity> { a, b ->
-    when {
-      a.finished && b.finished -> a.finishTime.compareTo(b.finishTime)
-      a.finished -> -1
-      b.finished -> 1
-      else -> b.distance.compareTo(a.distance)
-    }
+    RaceFairness.compareRacers(
+      a.finished, a.finishTime, a.distance, a.competitorId,
+      b.finished, b.finishTime, b.distance, b.competitorId
+    )
   }
   private var player: RacerEntity? = null
 
   private var quality = GraphicsQuality.HIGH
   private var elapsedTime = 0f
   private var raceTime = 0f
+  private var prevRaceTime = 0f
   private var lastNanoTime = System.nanoTime()
   private var hudEmitTimer = 0f
   private var ambientPetalTimer = 0f
@@ -229,13 +247,24 @@ class RaceEngine(
     track: TrackDef,
     save: PlayerSaveState,
     aiStrengthScale: Float = 1.0f,
-    eliminationCompetitors: List<EliminationCompetitor>? = null
+    eliminationCompetitors: List<EliminationCompetitor>? = null,
+    difficultyTierId: String? = null
   ) {
     val u = GameCatalog.unicornById(save.selectedUnicorn)
     val r = GameCatalog.riderById(save.selectedRider)
     val q = save.graphicsQuality
     quality = q
     cameraShakeEnabled = save.cameraShakeEnabled
+    val resolvedDifficulty = if (difficultyTierId != null) {
+      AiDifficultyProfile.forTierId(difficultyTierId)
+    } else {
+      AiDifficultyProfile.forStrengthScale(aiStrengthScale)
+    }
+    val trackDiffFactor = when (track.difficulty) {
+      "Easy" -> 1.0f
+      "Medium" -> 1.15f
+      else -> 1.30f
+    }
 
     glActions.add {
       envManager.selectShowcaseEnvironment(track.id)
@@ -243,6 +272,10 @@ class RaceEngine(
       racers.clear()
       sortedRacers.clear()
       raceTime = 0f
+      prevRaceTime = 0f
+      activeRaceSessionId = finishGuard.startNewRace()
+      activeDifficulty = resolvedDifficulty
+      activeTrackDifficultyFactor = trackDiffFactor
       overtakeBannerTimer = 0f
       lastPlayerRank = 1
       steerLeft = false
@@ -291,6 +324,8 @@ class RaceEngine(
         val aiComps = eliminationCompetitors.filter { !it.isPlayer }
         aiComps.forEachIndexed { i, comp ->
           val lane = startLanes[i % startLanes.size]
+          val personality = AiPersonality.assignFor(comp.id, i)
+          val seed = (comp.id.hashCode() * 31) xor (track.number * 7919) xor (i * 1013 + 7)
           racers.add(
             RacerEntity(
               competitorId = comp.id,
@@ -313,6 +348,10 @@ class RaceEngine(
               laneX = lane,
               targetLaneX = lane,
               flightCooldown = 3f + i * 1.6f,
+              aiPersonality = personality,
+              aiDecisionTimer = 0.20f + i * 0.08f,
+              aiBoostCooldown = 1.4f + i * 0.45f,
+              aiRngState = seed,
               rank = i + 2
             )
           )
@@ -321,14 +360,17 @@ class RaceEngine(
         val otherRiders = GameCatalog.riders.filter { it.id != r.id }
         val otherUnicorns = GameCatalog.unicorns.filter { it.id != u.id }
         for (i in 0 until 5) {
+          val compId = "ai_${i + 1}"
           val aiRider = otherRiders[i % otherRiders.size]
           val uIdx = (i + track.number) % otherUnicorns.size
           val aiUnicorn = otherUnicorns[uIdx]
           val variance = 0.90f + i * 0.032f
           val lane = startLanes[if (i == 2) 5 else i]
+          val personality = AiPersonality.assignFor(compId, i)
+          val seed = (compId.hashCode() * 31) xor (track.number * 7919) xor (i * 1013 + 7)
           racers.add(
             RacerEntity(
-              competitorId = "ai_${i + 1}",
+              competitorId = compId,
               displayName = aiRider.name,
               isPlayer = false,
               unicorn = aiUnicorn,
@@ -348,6 +390,10 @@ class RaceEngine(
               laneX = lane,
               targetLaneX = lane,
               flightCooldown = 3f + i * 1.5f,
+              aiPersonality = personality,
+              aiDecisionTimer = 0.20f + i * 0.08f,
+              aiBoostCooldown = 1.4f + i * 0.45f,
+              aiRngState = seed,
               rank = i + 2
             )
           )
@@ -435,6 +481,7 @@ class RaceEngine(
     if (mode != Mode.PAUSED) elapsedTime += dt
 
     if (mode == Mode.RACING) {
+      prevRaceTime = raceTime
       raceTime += dt
       if (overtakeBannerTimer > 0f) overtakeBannerTimer = (overtakeBannerTimer - dt).coerceAtLeast(0f)
       for (i in racers.indices) updateRacerPhysics(racers[i], dt)
@@ -532,39 +579,21 @@ class RaceEngine(
         r.stamina = (r.stamina + r.recoveryRate * dt).coerceAtMost(r.maxStamina)
       }
     } else {
+      if (r.aiBoostCooldown > 0f) r.aiBoostCooldown = (r.aiBoostCooldown - dt).coerceAtLeast(0f)
+      if (r.aiLaneChangeCooldown > 0f) r.aiLaneChangeCooldown = (r.aiLaneChangeCooldown - dt).coerceAtLeast(0f)
       r.aiDecisionTimer -= dt
       if (r.aiDecisionTimer <= 0f) {
-        r.aiDecisionTimer = 0.35f + Random.nextFloat() * 0.45f
-        var aheadObsLane: Float? = null
-        val obsList = tw.obstacles
-        for (idx in obsList.indices) {
-          val obs = obsList[idx]
-          if (obs.distance > r.distance && obs.distance < r.distance + 26f && abs(obs.laneX - r.targetLaneX) < 2.2f) {
-            aheadObsLane = obs.laneX
-            break
-          }
+        populateAiInput(r, tw)
+        aiController.evaluate(aiInput, aiOutput)
+        r.targetLaneX = aiOutput.targetLaneX
+        r.aiDecisionTimer = aiOutput.nextDecisionIntervalSec
+        r.aiLaneChangeCooldown = aiOutput.nextLaneChangeCooldownSec
+        r.aiBoostCooldown = aiOutput.nextBoostCooldownSec
+        r.aiRngState = aiOutput.nextRngState
+        if (aiOutput.shouldBoost && r.aiBoostTimer <= 0f) {
+          r.aiBoostTimer = aiOutput.boostDurationSec
         }
-        if (aheadObsLane != null) {
-          r.targetLaneX = if (aheadObsLane > 0f) -3.9f else 3.9f
-        } else {
-          var aheadRacerLane: Float? = null
-          for (idx in racers.indices) {
-            val other = racers[idx]
-            if (other !== r && other.distance > r.distance && other.distance < r.distance + 9f && abs(other.laneX - r.laneX) < 1.8f) {
-              aheadRacerLane = other.laneX
-              break
-            }
-          }
-          if (aheadRacerLane != null) {
-            r.targetLaneX = (aheadRacerLane + (if (aheadRacerLane > 0f) -2.8f else 2.8f)).coerceIn(-5.1f, 5.1f)
-          } else if (Random.nextFloat() < 0.28f) {
-            r.targetLaneX = (Random.nextFloat() - 0.5f) * 8.6f
-          }
-        }
-        if (r.aiBoostTimer <= 0f && r.stamina > 55f && Random.nextFloat() < 0.42f) {
-          r.aiBoostTimer = 1.2f + Random.nextFloat() * 1.4f
-        }
-        if (r.unicorn.winged && !r.isFlying && r.flightCooldown <= 0f && r.distance > 220f && Random.nextFloat() < 0.35f) {
+        if (aiOutput.shouldFly && r.unicorn.winged && !r.isFlying && r.flightCooldown <= 0f) {
           r.isFlying = true
           r.flightTimer = r.flightDuration
           r.flightCooldown = 11.5f
@@ -574,7 +603,12 @@ class RaceEngine(
         r.aiBoostTimer -= dt
         r.isBoosting = true
         r.stamina = (r.stamina - 24f * dt).coerceAtLeast(0f)
+        if (r.stamina <= 8f) {
+          r.aiBoostTimer = 0f
+          r.aiBoostCooldown = maxOf(r.aiBoostCooldown, r.aiPersonality.boostCooldownBaseSec)
+        }
       } else {
+        r.aiBoostTimer = 0f
         r.isBoosting = false
         r.stamina = (r.stamina + r.recoveryRate * dt).coerceAtMost(r.maxStamina)
       }
@@ -595,6 +629,7 @@ class RaceEngine(
       r.speed += (targetSpeed - r.speed) * (dt * 3.5f).coerceAtMost(1f)
     }
 
+    r.prevDistance = r.distance
     r.distance += r.speed * dt
 
     val f = tw.getFrameAtDistance(r.distance)
@@ -672,31 +707,43 @@ class RaceEngine(
     }
 
     if (r.distance >= tw.length) {
-      r.finished = true
-      r.finishTime = raceTime
-      if (r.isPlayer) {
+      val exactFinishTime = RaceFairness.computeCrossingTime(
+        prevDistance = r.prevDistance,
+        newDistance = r.distance,
+        trackLength = tw.length,
+        prevTime = prevRaceTime,
+        newTime = raceTime
+      )
+      if (finishGuard.tryRecordRacerFinish(r.competitorId, exactFinishTime)) {
+        r.finished = true
+        r.finishTime = exactFinishTime
+      }
+      if (r.isPlayer && finishGuard.tryEmitPlayerFinish(activeRaceSessionId)) {
         mode = Mode.FINISHED
         finishOrbitAngle = 0f
         particles.burst(wx, wy + 2.5f, wz, 56, intArrayOf(0xFFF6D47C.toInt(), 0xFFF4A4C7.toInt(), 0xFF9570D9.toInt(), 0xFFA8DDF5.toInt()))
         sound.playVictory()
 
-        // Snapshot final standings & projected finish times for all competitors
+        // Snapshot final standings & interpolated/projected finish times from actual simulation
         updateRankings()
-        val entries = racers.sortedBy { it.rank }.map { ent ->
-          val estTime = if (ent.finished) ent.finishTime
-          else raceTime + ((tw.length - ent.distance).coerceAtLeast(1f) / ent.maxSpeed.coerceAtLeast(18f))
-          RacerFinishEntry(
+        val snapshots = racers.map { ent ->
+          RaceFairness.RacerSimSnapshot(
             competitorId = ent.competitorId,
-            name = ent.displayName,
+            displayName = ent.displayName,
             unicornName = ent.unicorn.name,
             isPlayer = ent.isPlayer,
-            rank = ent.rank,
-            finishTime = estTime
+            finished = ent.finished,
+            finishTime = ent.finishTime,
+            distance = ent.distance,
+            currentSpeed = ent.speed,
+            maxSpeed = ent.maxSpeed
           )
         }
+        val entries = RaceFairness.buildFinishEntries(snapshots, tw.length, raceTime)
+        val playerRank = entries.firstOrNull { it.isPlayer }?.rank ?: r.rank
         onRaceFinished(
           RaceResult(
-            rank = r.rank,
+            rank = playerRank,
             totalRacers = racers.size,
             completionTime = r.finishTime,
             topSpeedKmh = r.topSpeedRecorded.toInt(),
@@ -711,14 +758,89 @@ class RaceEngine(
     }
   }
 
+  private fun populateAiInput(r: RacerEntity, tw: WorldRenderer3D) {
+    aiInput.clearFeatures()
+    aiInput.competitorId = r.competitorId
+    aiInput.personality = r.aiPersonality
+    aiInput.difficulty = activeDifficulty
+    aiInput.rank = r.rank
+    aiInput.totalRacers = racers.size
+    aiInput.distance = r.distance
+    aiInput.trackLength = tw.length
+    aiInput.trackDifficultyFactor = activeTrackDifficultyFactor
+    aiInput.laneX = r.laneX
+    aiInput.targetLaneX = r.targetLaneX
+    aiInput.speed = r.speed
+    aiInput.maxSpeed = r.maxSpeed
+    aiInput.stamina = r.stamina
+    aiInput.maxStamina = r.maxStamina
+    aiInput.isBoosting = r.isBoosting
+    aiInput.isFlying = r.isFlying
+    aiInput.isWinged = r.unicorn.winged
+    aiInput.isSlowed = r.slowTimer > 0f
+    aiInput.padBoostTimer = r.padBoostTimer
+    aiInput.boostCooldown = r.aiBoostCooldown
+    aiInput.flightCooldown = r.flightCooldown
+    aiInput.laneChangeCooldown = r.aiLaneChangeCooldown
+    aiInput.rngState = r.aiRngState
+
+    var ci = 0
+    for (i in racers.indices) {
+      val other = racers[i]
+      if (other === r || ci >= aiInput.competitors.size) continue
+      aiInput.competitors[ci].set(
+        id = other.competitorId,
+        distance = other.distance,
+        laneX = other.laneX,
+        targetLaneX = other.targetLaneX,
+        speed = other.speed,
+        isFlying = other.isFlying,
+        finished = other.finished
+      )
+      ci++
+    }
+    aiInput.competitorCount = ci
+
+    val obsLookahead = activeDifficulty.hazardLookaheadMeters * 1.15f
+    var oi = 0
+    val obsList = tw.obstacles
+    for (i in obsList.indices) {
+      val obs = obsList[i]
+      val dz = obs.distance - r.distance
+      if (dz >= -1.0f && dz <= obsLookahead && oi < aiInput.obstacles.size) {
+        aiInput.obstacles[oi].set(obs.distance, obs.laneX, true)
+        oi++
+      }
+    }
+    aiInput.obstacleCount = oi
+
+    val padLookahead = activeDifficulty.boostPadLookaheadMeters * 1.1f
+    var pi = 0
+    val padList = tw.boostPads
+    for (i in padList.indices) {
+      val pad = padList[i]
+      val dz = pad.distance - r.distance
+      if (dz >= 1.0f && dz <= padLookahead && pad.cooldown <= 0.1f && pi < aiInput.boostPads.size) {
+        aiInput.boostPads[pi].set(pad.distance, pad.laneX, true)
+        pi++
+      }
+    }
+    aiInput.boostPadCount = pi
+  }
+
   private fun resolveCompetitorSeparation() {
     for (i in racers.indices) {
       for (j in i + 1 until racers.size) {
         val a = racers[i]; val b = racers[j]
-        if (abs(a.distance - b.distance) < 2.4f && abs(a.laneX - b.laneX) < 1.35f) {
-          val push = (if (a.laneX >= b.laneX) 1f else -1f) * 0.08f
+        if (a.isFlying != b.isFlying) continue
+        if (abs(a.distance - b.distance) < 2.5f && abs(a.laneX - b.laneX) < 1.55f) {
+          val sign = if (a.laneX >= b.laneX) 1f else -1f
+          val overlap = 1.55f - abs(a.laneX - b.laneX)
+          val push = (overlap * 0.45f).coerceAtLeast(0.08f) * sign
           a.laneX = (a.laneX + push).coerceIn(-5.6f, 5.6f)
           b.laneX = (b.laneX - push).coerceIn(-5.6f, 5.6f)
+          if (!a.isPlayer) a.targetLaneX = (a.targetLaneX + push * 0.5f).coerceIn(-5.4f, 5.4f)
+          if (!b.isPlayer) b.targetLaneX = (b.targetLaneX - push * 0.5f).coerceIn(-5.4f, 5.4f)
         }
       }
     }

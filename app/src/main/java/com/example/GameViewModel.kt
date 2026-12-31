@@ -58,6 +58,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
   private var countdownJob: Job? = null
+  private var raceFinishHandled = false
 
   val engine = RaceEngine(
     sound = sound,
@@ -501,8 +502,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun replayCurrentRace() {
     sound.playButton()
     val state = _uiState.value
-    val scale = state.activeTournament?.let { 1f + it.roundIndex * 0.04f } ?: 1f
-    launchRace(state.activeTrack, scale, state.activeElimination)
+    val elim = state.activeElimination
+    val scale = when {
+      elim != null -> ChampionshipProgression.tierById(elim.tierId).aiStrengthScale + (elim.currentRound - 1) * 0.04f
+      state.activeTournament != null -> 1f + state.activeTournament.roundIndex * 0.04f
+      else -> 1f
+    }
+    launchRace(state.activeTrack, scale, elim)
   }
 
   fun nextRaceFromResults() {
@@ -535,9 +541,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     elimination: EliminationChampionshipState? = null
   ) {
     countdownJob?.cancel()
+    raceFinishHandled = false
     val save = _uiState.value.save
     val activeRoster = elimination?.let { EliminationLogic.activeCompetitors(it) }
-    engine.prepareRace(track, save, aiScale, activeRoster)
+    engine.prepareRace(
+      track = track,
+      save = save,
+      aiStrengthScale = aiScale,
+      eliminationCompetitors = activeRoster,
+      difficultyTierId = elimination?.tierId
+    )
     _uiState.update {
       it.copy(
         screen = GameScreen.COUNTDOWN,
@@ -639,6 +652,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   private fun handleRaceFinished(raw: RaceResult) {
+    if (raceFinishHandled) return
+    raceFinishHandled = true
     val state = _uiState.value
     val save = state.save
     val track = state.activeTrack
