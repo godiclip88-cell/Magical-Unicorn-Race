@@ -512,7 +512,24 @@ fun ResultsOverlay(
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           ResultStatCell("Coins Earned", "+${res.totalCoinsEarned}", Modifier.weight(1f))
-          ResultStatCell("Trophies", "+${res.trophiesEarned}", Modifier.weight(1f))
+          ResultStatCell("XP Earned", "+${res.xpEarned} XP", Modifier.weight(1f))
+          ResultStatCell("Trophies", "+${res.trophiesEarned}", Modifier.weight(0.85f))
+        }
+
+        if (res.rewardBreakdownNote.isNotBlank()) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = SkyBlue.copy(alpha = 0.35f),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text(
+              text = res.rewardBreakdownNote,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              color = DeepPlum,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+          }
         }
 
         if (res.tournamentNote.isNotBlank()) {

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.GameUiState
+import com.example.game.economy.EconomyConfig
 import com.example.game.model.GameCatalog
 import com.example.game.model.HairStyle
 import com.example.game.model.HornDesign
@@ -385,6 +386,7 @@ private fun StudioColorRow(
 @Composable
 fun TrophyRoomScreen(
   uiState: GameUiState,
+  onClaimAchievement: (String) -> Unit = {},
   onBack: () -> Unit
 ) {
   BackHandler(onBack = onBack)
@@ -425,6 +427,12 @@ fun TrophyRoomScreen(
           }
           items(GameCatalog.achievements, key = { it.id }) { ach ->
             val unlocked = ach.id in s.achievements
+            val claimed = ach.id in s.claimedAchievementRewardIds
+            val rewardDef = EconomyConfig.achievementRewards[ach.id]
+            val rewardLabel = if (rewardDef != null) {
+              val tPart = if (rewardDef.trophies > 0) " +${rewardDef.trophies}T" else ""
+              "+${rewardDef.coins}c$tPart"
+            } else ""
             RoyalCard(highlighted = unlocked) {
               Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -440,9 +448,32 @@ fun TrophyRoomScreen(
                 Column(modifier = Modifier.weight(1f)) {
                   Text(ach.title, fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 14.sp)
                   Text(ach.description, fontSize = 12.sp, color = DeepPlum.copy(alpha = 0.8f))
+                  if (rewardLabel.isNotBlank()) {
+                    Text("Reward: $rewardLabel", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = RoyalPurple.copy(alpha = 0.85f))
+                  }
                 }
-                Surface(shape = RoundedCornerShape(8.dp), color = if (unlocked) GoldenLight.copy(alpha = 0.5f) else SkyBlue.copy(alpha = 0.25f)) {
-                  Text(ach.targetLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = DeepPlum, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                when {
+                  unlocked && !claimed && rewardDef != null -> {
+                    RoyalGradientButton(
+                      onClick = { onClaimAchievement(ach.id) },
+                      isPrimary = true,
+                      isGold = true,
+                      modifier = Modifier.testTag("claim_ach_${ach.id}"),
+                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                      Text("Claim", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                  }
+                  claimed -> {
+                    Surface(shape = RoundedCornerShape(8.dp), color = GoldenLight.copy(alpha = 0.55f)) {
+                      Text("Claimed", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = DeepPlum, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                  }
+                  else -> {
+                    Surface(shape = RoundedCornerShape(8.dp), color = if (unlocked) GoldenLight.copy(alpha = 0.5f) else SkyBlue.copy(alpha = 0.25f)) {
+                      Text(ach.targetLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = DeepPlum, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                  }
                 }
               }
             }
@@ -476,6 +507,8 @@ private fun MedalBox(label: String, count: Int, tint: Color, modifier: Modifier 
 fun PlayerProfileScreen(
   uiState: GameUiState,
   onSaveName: (String) -> Unit,
+  onClaimMilestone: (Int) -> Unit = {},
+  onClaimDailyReward: () -> Unit = {},
   onBack: () -> Unit
 ) {
   BackHandler(onBack = onBack)
@@ -540,6 +573,85 @@ fun PlayerProfileScreen(
               ProfileStatCard("Unicorns", "${s.unlockedUnicorns.size}/${GameCatalog.unicorns.size}", Modifier.weight(1f))
               ProfileStatCard("Riders", "${s.unlockedRiders.size}/${GameCatalog.riders.size}", Modifier.weight(1f))
               ProfileStatCard("Tracks", "${s.unlockedTracks.size}/${GameCatalog.tracks.size}", Modifier.weight(1f))
+            }
+          }
+          val daily = uiState.dailyRewardStatus
+          if (daily != null) {
+            item {
+              RoyalCard(highlighted = daily.canClaim) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("Daily Login Reward", fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 13.sp)
+                    val tPart = if (daily.nextReward.trophies > 0) " +${daily.nextReward.trophies}T" else ""
+                    Text(
+                      text = if (daily.canClaim) {
+                        "Day ${daily.nextDayNumber}: +${daily.nextReward.coins}c +${daily.nextReward.xp} XP$tPart"
+                      } else {
+                        "Streak ${daily.currentStreak}/7 • ${daily.blockedReason ?: "Claimed today"}"
+                      },
+                      fontSize = 11.sp,
+                      color = DeepPlum.copy(alpha = 0.85f)
+                    )
+                  }
+                  RoyalGradientButton(
+                    onClick = onClaimDailyReward,
+                    enabled = daily.canClaim,
+                    isPrimary = daily.canClaim,
+                    isGold = daily.canClaim,
+                    modifier = Modifier.testTag("profile_daily_claim_button"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                  ) {
+                    Text(if (daily.canClaim) "Claim" else "Done", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                  }
+                }
+              }
+            }
+          }
+          item {
+            Text("Player Level Milestones", fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 14.sp)
+          }
+          items(EconomyConfig.levelMilestones, key = { it.level }) { m ->
+            val reached = playerLevel >= m.level
+            val claimed = m.level in s.claimedLevelMilestones
+            val tPart = if (m.trophies > 0) " +${m.trophies}T" else ""
+            RoyalCard(highlighted = reached && !claimed) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Lv ${m.level}: ${m.title}", fontWeight = FontWeight.ExtraBold, color = RoyalPurple, fontSize = 13.sp)
+                  Text("Reward: +${m.coins}c$tPart", fontSize = 11.sp, color = DeepPlum.copy(alpha = 0.82f))
+                }
+                when {
+                  claimed -> {
+                    Surface(shape = RoundedCornerShape(8.dp), color = GoldenLight.copy(alpha = 0.55f)) {
+                      Text("Claimed", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = DeepPlum, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                  }
+                  reached -> {
+                    RoyalGradientButton(
+                      onClick = { onClaimMilestone(m.level) },
+                      isPrimary = true,
+                      isGold = true,
+                      modifier = Modifier.testTag("claim_milestone_${m.level}"),
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                      Text("Claim", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                  }
+                  else -> {
+                    Surface(shape = RoundedCornerShape(8.dp), color = SkyBlue.copy(alpha = 0.3f)) {
+                      Text("Lv ${m.level}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = DeepPlum, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                  }
+                }
+              }
             }
           }
           item {

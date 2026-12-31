@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -64,6 +65,13 @@ class GamePreferencesRepository(private val context: Context) {
     val ACHIEVEMENTS = stringSetPreferencesKey("achievements")
     val RIDER_CUSTOM = stringPreferencesKey("rider_custom_raw")
     val UNICORN_CUSTOM = stringPreferencesKey("unicorn_custom_raw")
+
+    // Phase 7 economy & progression keys (additive, preserves all v1/v2 keys)
+    val CLAIMED_LEVEL_MILESTONES = stringSetPreferencesKey("claimed_level_milestones")
+    val CLAIMED_ACH_REWARDS = stringSetPreferencesKey("claimed_achievement_rewards")
+    val LAST_DAILY_CLAIM_DAY = longPreferencesKey("last_daily_claim_epoch_day")
+    val DAILY_REWARD_STREAK = intPreferencesKey("daily_reward_streak")
+    val PROCESSED_ECONOMY_TX_IDS = stringSetPreferencesKey("processed_economy_tx_ids")
   }
 
   val saveFlow: Flow<PlayerSaveState> = context.dataStore.data.map { prefs ->
@@ -112,7 +120,16 @@ class GamePreferencesRepository(private val context: Context) {
       musicEnabled = prefs[Keys.MUSIC] ?: true,
       sfxEnabled = prefs[Keys.SFX] ?: true,
       cameraShakeEnabled = prefs[Keys.SHAKE] ?: true,
-      graphicsQuality = quality
+      graphicsQuality = quality,
+      claimedLevelMilestones = (prefs[Keys.CLAIMED_LEVEL_MILESTONES] ?: emptySet())
+        .mapNotNull { it.toIntOrNull() }
+        .toSet(),
+      claimedAchievementRewardIds = GameCatalog.migrateAchievementIds(
+        prefs[Keys.CLAIMED_ACH_REWARDS] ?: emptySet()
+      ),
+      lastDailyClaimEpochDay = prefs[Keys.LAST_DAILY_CLAIM_DAY] ?: -1L,
+      dailyRewardStreak = (prefs[Keys.DAILY_REWARD_STREAK] ?: 0).coerceAtLeast(0),
+      processedTransactionIds = prefs[Keys.PROCESSED_ECONOMY_TX_IDS] ?: emptySet()
     )
   }
 
@@ -151,6 +168,11 @@ class GamePreferencesRepository(private val context: Context) {
       prefs[Keys.SFX] = state.sfxEnabled
       prefs[Keys.SHAKE] = state.cameraShakeEnabled
       prefs[Keys.QUALITY] = state.graphicsQuality.name
+      prefs[Keys.CLAIMED_LEVEL_MILESTONES] = state.claimedLevelMilestones.map { it.toString() }.toSet()
+      prefs[Keys.CLAIMED_ACH_REWARDS] = state.claimedAchievementRewardIds
+      prefs[Keys.LAST_DAILY_CLAIM_DAY] = state.lastDailyClaimEpochDay
+      prefs[Keys.DAILY_REWARD_STREAK] = state.dailyRewardStreak.coerceAtLeast(0)
+      prefs[Keys.PROCESSED_ECONOMY_TX_IDS] = state.processedTransactionIds
     }
   }
 

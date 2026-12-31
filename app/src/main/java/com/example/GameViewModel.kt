@@ -5,6 +5,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.audio.SoundEngine
 import com.example.game.data.GamePreferencesRepository
+import com.example.game.economy.DailyClock
+import com.example.game.economy.DailyRewardStatus
+import com.example.game.economy.EconomyManager
+import com.example.game.economy.ProgressionRewardSystem
+import com.example.game.economy.RewardCalculator
+import com.example.game.economy.SystemDailyClock
 import com.example.game.engine.ChampionshipProgression
 import com.example.game.engine.EliminationLogic
 import com.example.game.engine.RaceEngine
@@ -29,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class GameUiState(
   val screen: GameScreen = GameScreen.LOADING,
@@ -47,11 +54,14 @@ data class GameUiState(
   val selectedEliminationTrackIds: List<String> = listOf("royal_garden", "rainbow_kingdom", "cloud_palace"),
   val selectedChampionshipTierId: String = ChampionshipProgression.BEGINNER_TIER_ID,
   val raceResult: RaceResult? = null,
-  val isMutedAll: Boolean = false
+  val isMutedAll: Boolean = false,
+  val dailyRewardStatus: DailyRewardStatus? = null,
+  val recentRewardNote: String = ""
 )
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
   private val repo = GamePreferencesRepository(application)
+  private val dailyClock: DailyClock = SystemDailyClock()
   val sound = SoundEngine()
 
   private val _uiState = MutableStateFlow(GameUiState())
@@ -59,6 +69,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   private var countdownJob: Job? = null
   private var raceFinishHandled = false
+  private var activeRaceTxId: String = ""
 
   val engine = RaceEngine(
     sound = sound,
@@ -89,6 +100,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           draftRiderCustom = loaded.riderCustom,
           draftUnicornCustom = loaded.unicornCustom,
           selectedChampionshipTierId = ChampionshipProgression.highestUnlockedTier(loaded).id,
+          dailyRewardStatus = EconomyManager.evaluateDailyReward(loaded, dailyClock),
           loadingProgress = 0.65f
         )
       }
@@ -142,7 +154,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       }
       else -> {}
     }
-    _uiState.update { it.copy(screen = screen) }
+    _uiState.update {
+      it.copy(
+        screen = screen,
+        dailyRewardStatus = EconomyManager.evaluateDailyReward(save, dailyClock)
+      )
+    }
   }
 
   fun toggleQuickMute() {
@@ -201,7 +218,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       riderCustom = cur.draftRiderCustom,
       unicornCustom = cur.draftUnicornCustom
     )
-    nextSave = nextSave.copy(achievements = evaluateAchievements(nextSave, hadCustomSave = true))
+    nextSave = nextSave.copy(
+      achievements = ProgressionRewardSystem.evaluateAchievements(nextSave, hadCustomSave = true)
+    )
     persistSave(nextSave)
     engine.studioShowBefore = false
     _uiState.update { it.copy(studioShowBefore = false) }
@@ -231,21 +250,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun selectOrUnlockUnicorn(id: String) {
     val u = GameCatalog.unicornById(id)
     val save = _uiState.value.save
-    val nextSave = when {
-      id in save.unlockedUnicorns -> {
-        sound.playButton()
-        save.copy(selectedUnicorn = id)
-      }
-      save.trophies >= u.requiredTrophies && save.coins >= u.cost -> {
-        sound.playCoin()
-        val s = save.copy(
-          coins = save.coins - u.cost,
-          unlockedUnicorns = save.unlockedUnicorns + id,
-          selectedUnicorn = id
-        )
-        s.copy(achievements = evaluateAchievements(s))
-      }
-      else -> return
+    val nextSave = if (id in save.unlockedUnicorns) {
+      sound.playButton()
+      save.copy(selectedUnicorn = id)
+    } else {
+      val outcome = EconomyManager.purchaseUnicorn(save, id, transactionId = "unlock_uni_$id")
+      if (!outcome.success) return
+      sound.playCoin()
+      _uiState.update { it.copy(recentRewardNote = "Unlocked ${u.name} (-${u.cost} Coins)") }
+      outcome.save
     }
     persistSave(nextSave)
     engine.showShowcase(u, GameCatalog.riderById(nextSave.selectedRider), nextSave.riderCustom, nextSave.unicornCustom)
@@ -254,20 +267,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun selectOrUnlockRider(id: String) {
     val r = GameCatalog.riderById(id)
     val save = _uiState.value.save
-    val nextSave = when {
-      id in save.unlockedRiders -> {
-        sound.playButton()
-        save.copy(selectedRider = id)
-      }
-      save.coins >= r.cost -> {
-        sound.playCoin()
-        save.copy(
-          coins = save.coins - r.cost,
-          unlockedRiders = save.unlockedRiders + id,
-          selectedRider = id
-        )
-      }
-      else -> return
+    val nextSave = if (id in save.unlockedRiders) {
+      sound.playButton()
+      save.copy(selectedRider = id)
+    } else {
+      val outcome = EconomyManager.purchaseRider(save, id, transactionId = "unlock_rider_$id")
+      if (!outcome.success) return
+      sound.playCoin()
+      _uiState.update { it.copy(recentRewardNote = "Unlocked ${r.name} (-${r.cost} Coins)") }
+      outcome.save
     }
     persistSave(nextSave)
     engine.showShowcase(GameCatalog.unicornById(nextSave.selectedUnicorn), r, nextSave.riderCustom, nextSave.unicornCustom)
@@ -276,21 +284,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun selectOrUnlockTrack(id: String, startImmediately: Boolean = false) {
     val t = GameCatalog.trackById(id)
     val save = _uiState.value.save
-    val nextSave = when {
-      id in save.unlockedTracks -> {
-        sound.playButton()
-        save.copy(selectedTrack = id)
-      }
-      save.trophies >= t.requiredTrophies && save.coins >= t.cost -> {
-        sound.playCoin()
-        val s = save.copy(
-          coins = save.coins - t.cost,
-          unlockedTracks = save.unlockedTracks + id,
-          selectedTrack = id
-        )
-        s.copy(achievements = evaluateAchievements(s))
-      }
-      else -> return
+    val nextSave = if (id in save.unlockedTracks) {
+      sound.playButton()
+      save.copy(selectedTrack = id)
+    } else {
+      val outcome = EconomyManager.purchaseTrack(save, id, transactionId = "unlock_track_$id")
+      if (!outcome.success) return
+      sound.playCoin()
+      _uiState.update { it.copy(recentRewardNote = "Unlocked ${t.name} (-${t.cost} Coins)") }
+      outcome.save
     }
     persistSave(nextSave)
     engine.setShowcaseTrack(id)
@@ -299,25 +301,72 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   // ---- 7-Attribute, Level 1-30 Unicorn Upgrade Center ----
   fun purchaseUpgrade(key: String) {
-    val def = GameCatalog.upgrades.find { it.key == key } ?: return
     val save = _uiState.value.save
-    val lvl = save.upgradeLevel(key)
-    if (lvl >= def.maxLevel) return
-    val cost = save.upgradeCost(def)
-    if (save.coins < cost) return
-
+    val currentLvl = save.upgradeLevel(key)
+    val outcome = EconomyManager.purchaseUpgrade(
+      save = save,
+      key = key,
+      transactionId = "upg_${key}_lv$currentLvl"
+    )
+    if (!outcome.success) return
     sound.playCoin()
-    val updated = when (key) {
-      "speed" -> save.copy(coins = save.coins - cost, upgradeSpeed = lvl + 1)
-      "acceleration" -> save.copy(coins = save.coins - cost, upgradeAcceleration = lvl + 1)
-      "stamina" -> save.copy(coins = save.coins - cost, upgradeStamina = lvl + 1)
-      "recovery" -> save.copy(coins = save.coins - cost, upgradeRecovery = lvl + 1)
-      "boost" -> save.copy(coins = save.coins - cost, upgradeBoost = lvl + 1)
-      "agility" -> save.copy(coins = save.coins - cost, upgradeAgility = lvl + 1)
-      "flight" -> save.copy(coins = save.coins - cost, upgradeFlight = lvl + 1)
-      else -> save
+    val txLabel = outcome.transaction?.let { "${it.label} (${it.coinsDelta} Coins)" }.orEmpty()
+    if (txLabel.isNotBlank()) {
+      _uiState.update { it.copy(recentRewardNote = txLabel) }
     }
-    persistSave(updated.copy(achievements = evaluateAchievements(updated)))
+    persistSave(outcome.save)
+  }
+
+  // ---- Daily Rewards, Milestones & Achievement Claims ----
+  fun refreshDailyRewardStatus() {
+    val save = _uiState.value.save
+    _uiState.update {
+      it.copy(dailyRewardStatus = EconomyManager.evaluateDailyReward(save, dailyClock))
+    }
+  }
+
+  fun claimDailyReward() {
+    val save = _uiState.value.save
+    val outcome = EconomyManager.claimDailyReward(save, dailyClock)
+    if (!outcome.success) {
+      refreshDailyRewardStatus()
+      return
+    }
+    sound.playCoin()
+    val tx = outcome.transaction
+    val trophyPart = if (tx != null && tx.trophiesDelta > 0) " +${tx.trophiesDelta}T" else ""
+    val note = if (tx != null) "${tx.label}: +${tx.coinsDelta}c +${tx.xpDelta} XP$trophyPart" else ""
+    _uiState.update {
+      it.copy(
+        recentRewardNote = note,
+        dailyRewardStatus = EconomyManager.evaluateDailyReward(outcome.save, dailyClock)
+      )
+    }
+    persistSave(outcome.save)
+  }
+
+  fun claimLevelMilestone(level: Int) {
+    val save = _uiState.value.save
+    val outcome = EconomyManager.claimLevelMilestone(save, level)
+    if (!outcome.success) return
+    sound.playCoin()
+    val tx = outcome.transaction
+    val trophyPart = if (tx != null && tx.trophiesDelta > 0) " +${tx.trophiesDelta}T" else ""
+    val note = if (tx != null) "${tx.label}: +${tx.coinsDelta}c$trophyPart" else ""
+    _uiState.update { it.copy(recentRewardNote = note) }
+    persistSave(outcome.save)
+  }
+
+  fun claimAchievementReward(achievementId: String) {
+    val save = _uiState.value.save
+    val outcome = EconomyManager.claimAchievement(save, achievementId)
+    if (!outcome.success) return
+    sound.playCoin()
+    val tx = outcome.transaction
+    val trophyPart = if (tx != null && tx.trophiesDelta > 0) " +${tx.trophiesDelta}T" else ""
+    val note = if (tx != null) "${tx.label}: +${tx.coinsDelta}c$trophyPart" else ""
+    _uiState.update { it.copy(recentRewardNote = note) }
+    persistSave(outcome.save)
   }
 
   // ---- Royal Tournament ----
@@ -542,6 +591,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   ) {
     countdownJob?.cancel()
     raceFinishHandled = false
+    activeRaceTxId = "race_${track.id}_${UUID.randomUUID().toString().take(8)}"
     val save = _uiState.value.save
     val activeRoster = elimination?.let { EliminationLogic.activeCompetitors(it) }
     engine.prepareRace(
@@ -645,7 +695,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           activeElimination = null,
           savedChampionship = null,
           selectedChampionshipTierId = ChampionshipProgression.BEGINNER_TIER_ID,
-          selectedEliminationTrackIds = ChampionshipProgression.beginnerTier.recommendedTrackIds
+          selectedEliminationTrackIds = ChampionshipProgression.beginnerTier.recommendedTrackIds,
+          recentRewardNote = "",
+          dailyRewardStatus = EconomyManager.evaluateDailyReward(fresh, dailyClock)
         )
       }
     }
@@ -657,69 +709,44 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val state = _uiState.value
     val save = state.save
     val track = state.activeTrack
-    val rider = GameCatalog.riderById(save.selectedRider)
+    val raceTxId = activeRaceTxId.ifBlank { "race_${track.id}_${UUID.randomUUID().toString().take(8)}" }
 
-    val basePrize = track.rewardCoins.getOrElse(raw.rank - 1) { 35 }
-    val coinMult = if (rider.id == "sofia") 1.1f else 1.0f
-    var totalCoins = ((basePrize + raw.collectedTrackCoins) * coinMult).toInt()
-    var trophiesEarned = if (raw.rank == 1) 1 else 0
-    val xpEarned = 110 + (7 - raw.rank).coerceAtLeast(1) * 35
-
-    val updatedTimes = save.bestTimes.toMutableMap()
-    val prevBest = updatedTimes[track.id]
-    if (prevBest == null || raw.completionTime < prevBest) updatedTimes[track.id] = raw.completionTime
-
-    val updatedUniXp = save.unicornXp.toMutableMap()
-    updatedUniXp[save.selectedUnicorn] = (updatedUniXp[save.selectedUnicorn] ?: 0) + xpEarned
-
-    // Elimination Championship mode handling (guarded against duplicate round/reward claims)
+    // Elimination Championship mode handling (guarded against duplicate round/reward claims; Phase 5 rewards preserved)
     val elim = state.activeElimination
     if (elim != null) {
       val afterRound = EliminationLogic.applyRoundResults(elim, raw.finisherEntries, elim.currentRound)
-      var gold = save.goldMedals
-      var silver = save.silverMedals
-      var bronze = save.bronzeMedals
-      var champWins = save.championshipWins
-      var claimedIds = save.claimedChampionshipRewardIds
       var updatedElim = afterRound
-
-      if (afterRound.isComplete) {
-        val (claimedState, rewardToGrant) = EliminationLogic.claimFinalReward(afterRound, claimedIds)
+      val champRewardToGrant = if (afterRound.isComplete) {
+        val (claimedState, reward) = EliminationLogic.claimFinalReward(afterRound, save.claimedChampionshipRewardIds)
         updatedElim = claimedState
-        if (rewardToGrant != null) {
-          totalCoins += rewardToGrant.bonusCoins
-          trophiesEarned += rewardToGrant.bonusTrophies
-          when (rewardToGrant.medalTier) {
-            "GOLD" -> {
-              gold++
-              if (rewardToGrant.unlocksChampionAchievement) champWins++
-            }
-            "SILVER" -> silver++
-            "BRONZE" -> bronze++
-          }
-          claimedIds = claimedIds + rewardToGrant.championshipId
-        }
         persistChampionship(null)
+        reward
       } else {
         persistChampionship(updatedElim)
+        null
       }
 
-      var nextSave = save.copy(
-        coins = save.coins + totalCoins,
-        trophies = save.trophies + trophiesEarned,
-        goldMedals = gold,
-        silverMedals = silver,
-        bronzeMedals = bronze,
-        racesCompleted = save.racesCompleted + 1,
-        racesWon = save.racesWon + (if (raw.rank == 1) 1 else 0),
-        totalXp = save.totalXp + xpEarned,
-        unicornXp = updatedUniXp,
-        championshipWins = champWins,
-        claimedChampionshipRewardIds = claimedIds,
-        bestTimes = updatedTimes
+      val outcome = EconomyManager.applyRaceReward(
+        save = save,
+        track = track,
+        rank = raw.rank,
+        completionTime = raw.completionTime,
+        collectedTrackCoins = raw.collectedTrackCoins,
+        isChampionshipRound = true,
+        transactionId = raceTxId,
+        championshipReward = champRewardToGrant
       )
-      nextSave = nextSave.copy(achievements = evaluateAchievements(nextSave))
-      persistSave(nextSave)
+      if (!outcome.success) return
+      val tx = outcome.transaction
+      val breakdown = RewardCalculator.calculateRaceReward(
+        track = track,
+        rank = raw.rank,
+        collectedTrackCoins = raw.collectedTrackCoins,
+        playerLevel = save.playerLevel(),
+        riderId = save.selectedRider,
+        isChampionshipRound = true
+      )
+      persistSave(outcome.save)
 
       viewModelScope.launch {
         _uiState.update {
@@ -727,7 +754,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             screen = GameScreen.FINISHED,
             activeElimination = updatedElim,
             savedChampionship = if (updatedElim.isComplete) null else updatedElim,
-            raceResult = raw.copy(totalCoinsEarned = totalCoins, trophiesEarned = trophiesEarned, xpEarned = xpEarned)
+            raceResult = raw.copy(
+              totalCoinsEarned = tx?.coinsDelta ?: breakdown.totalCoins,
+              trophiesEarned = tx?.trophiesDelta ?: breakdown.trophiesEarned,
+              xpEarned = tx?.xpDelta ?: breakdown.xpEarned,
+              rewardBreakdownNote = buildBreakdownNote(breakdown, champRewardToGrant?.bonusCoins ?: 0, 0)
+            )
           )
         }
         delay(1400)
@@ -736,11 +768,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
-    // Standard Quick Race or Royal Tournament handling
+    // Standard Quick Race or Royal Tournament handling (unified integer-only EconomyManager)
     var tournNote = ""
     var hasNextStage = false
     var updatedTourn = state.activeTournament
-    var completedCups = save.completedTournaments
+    var tournBonus: com.example.game.economy.TournamentBonusBreakdown? = null
+    var completedCupId: String? = null
 
     if (updatedTourn != null) {
       val pts = (7 - raw.rank).coerceAtLeast(1)
@@ -751,35 +784,48 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       if (!isLast) {
         hasNextStage = true
         tournNote = "${cup.name}: Stage ${updatedTourn.roundIndex + 1} complete (+$pts Cup Pts)"
-      } else if (newPts >= cup.rounds.size * 4) {
-        totalCoins += cup.bonusCoins
-        trophiesEarned += cup.bonusTrophies
-        completedCups = completedCups + cup.id
-        tournNote = "${cup.name} Champion! Bonus +${cup.bonusCoins} Coins & +${cup.bonusTrophies} Trophies!"
       } else {
-        tournNote = "${cup.name} finished with $newPts pts. Aim for Top 2 each stage to win the Cup!"
+        val evaluated = EconomyManager.calculateTournamentBonus(cup, newPts)
+        tournBonus = evaluated
+        if (evaluated.wonCup) {
+          completedCupId = cup.id
+          tournNote = "${cup.name} Champion! Bonus +${evaluated.bonusCoins} Coins & +${evaluated.bonusTrophies} Trophies!"
+        } else {
+          tournNote = "${cup.name} finished with $newPts pts. Aim for Top 2 each stage to win the Cup!"
+        }
       }
     }
 
-    var nextSave = save.copy(
-      coins = save.coins + totalCoins,
-      trophies = save.trophies + trophiesEarned,
-      racesCompleted = save.racesCompleted + 1,
-      racesWon = save.racesWon + (if (raw.rank == 1) 1 else 0),
-      totalXp = save.totalXp + xpEarned,
-      unicornXp = updatedUniXp,
-      completedTournaments = completedCups,
-      bestTimes = updatedTimes
+    val outcome = EconomyManager.applyRaceReward(
+      save = save,
+      track = track,
+      rank = raw.rank,
+      completionTime = raw.completionTime,
+      collectedTrackCoins = raw.collectedTrackCoins,
+      isChampionshipRound = false,
+      transactionId = raceTxId,
+      tournamentBonus = tournBonus,
+      completedCupId = completedCupId
     )
-    nextSave = nextSave.copy(achievements = evaluateAchievements(nextSave))
-    persistSave(nextSave)
+    if (!outcome.success) return
+    val tx = outcome.transaction
+    val breakdown = RewardCalculator.calculateRaceReward(
+      track = track,
+      rank = raw.rank,
+      collectedTrackCoins = raw.collectedTrackCoins,
+      playerLevel = save.playerLevel(),
+      riderId = save.selectedRider,
+      isChampionshipRound = false
+    )
+    persistSave(outcome.save)
 
     val finalResult = raw.copy(
-      totalCoinsEarned = totalCoins,
-      trophiesEarned = trophiesEarned,
-      xpEarned = xpEarned,
+      totalCoinsEarned = tx?.coinsDelta ?: breakdown.totalCoins,
+      trophiesEarned = tx?.trophiesDelta ?: breakdown.trophiesEarned,
+      xpEarned = tx?.xpDelta ?: breakdown.xpEarned,
       tournamentNote = tournNote,
-      hasNextTournamentStage = hasNextStage
+      hasNextTournamentStage = hasNextStage,
+      rewardBreakdownNote = buildBreakdownNote(breakdown, 0, tournBonus?.bonusCoins ?: 0)
     )
 
     viewModelScope.launch {
@@ -789,22 +835,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  private fun evaluateAchievements(save: PlayerSaveState, hadCustomSave: Boolean = false): Set<String> {
-    val out = GameCatalog.migrateAchievementIds(save.achievements).toMutableSet()
-    if (save.racesCompleted >= 1) out.add("first_race")
-    if (save.racesWon >= 1) out.add("first_win")
-    if (save.racesWon >= 5) out.add("five_wins")
-    val hasWinged = save.unlockedUnicorns.any { GameCatalog.unicornById(it).winged }
-    if (hasWinged) out.add("winged_owner")
-    if (hadCustomSave) out.add("studio_artist")
-    if (save.averageUpgradeLevel() >= 5) out.add("upgrade_pro")
-    if (save.championshipWins >= 1) out.add("champ_winner")
-    if (save.unlockedTracks.size >= 6) out.add("all_tracks")
-    return out
+  private fun buildBreakdownNote(
+    b: com.example.game.economy.RaceRewardBreakdown,
+    champBonusCoins: Int,
+    cupBonusCoins: Int
+  ): String {
+    val parts = mutableListOf<String>()
+    parts += "Prize ${b.baseCoins}"
+    if (b.collectedTrackCoins > 0) parts += "Track +${b.collectedTrackCoins}"
+    if (b.completionCoins > 0) parts += "Finish +${b.completionCoins}"
+    if (b.difficultyBonusCoins > 0) parts += "Diff +${b.difficultyBonusCoins}"
+    if (b.levelBonusCoins > 0) parts += "Lv +${b.levelBonusCoins}"
+    if (b.riderBonusCoins > 0) parts += "Sofia +${b.riderBonusCoins}"
+    if (champBonusCoins > 0) parts += "Champ +$champBonusCoins"
+    if (cupBonusCoins > 0) parts += "Cup +$cupBonusCoins"
+    return parts.joinToString(" • ")
   }
 
   private fun persistSave(next: PlayerSaveState) {
-    _uiState.update { it.copy(save = next) }
+    _uiState.update {
+      it.copy(
+        save = next,
+        dailyRewardStatus = EconomyManager.evaluateDailyReward(next, dailyClock)
+      )
+    }
     viewModelScope.launch { repo.save(next) }
   }
 

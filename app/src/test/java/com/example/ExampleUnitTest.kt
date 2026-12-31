@@ -137,11 +137,12 @@ class ExampleUnitTest {
   @Test
   fun achievementCatalogIdsAreUniqueAndLegacyAliasesMigrateSafely() {
     val canonicalIds = GameCatalog.achievements.map { it.id }.toSet()
-    assertEquals(8, canonicalIds.size)
+    assertEquals(12, canonicalIds.size)
     assertEquals(
       setOf(
         "first_race", "first_win", "five_wins", "winged_owner",
-        "studio_artist", "upgrade_pro", "champ_winner", "all_tracks"
+        "studio_artist", "upgrade_pro", "champ_winner", "all_tracks",
+        "ten_races", "first_cup", "track_master", "level_five"
       ),
       canonicalIds
     )

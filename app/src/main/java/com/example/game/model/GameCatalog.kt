@@ -279,7 +279,11 @@ object GameCatalog {
     AchievementDef("studio_artist", "Royal Stylist", "Save a custom look in Character Studio.", "Customize"),
     AchievementDef("upgrade_pro", "Master Trainer", "Reach Level 5 average upgrades.", "Avg Lv 5"),
     AchievementDef("champ_winner", "Elimination Champion", "Win Gold in the Royal Elimination Championship.", "1 Gold"),
-    AchievementDef("all_tracks", "Kingdom Explorer", "Unlock 6 or more tracks.", "6 Tracks")
+    AchievementDef("all_tracks", "Kingdom Explorer", "Unlock 6 or more tracks.", "6 Tracks"),
+    AchievementDef("ten_races", "Dedicated Racer", "Complete 10 royal races.", "10 Races"),
+    AchievementDef("first_cup", "Cup Victor", "Win your first Royal Tournament Cup.", "1 Cup"),
+    AchievementDef("track_master", "Track Master", "Set personal best records on 5 tracks.", "5 Records"),
+    AchievementDef("level_five", "Royal Level 5", "Reach Player Level 5.", "Lv 5")
   )
 
   val legacyAchievementAliases: Map<String, String> = mapOf(

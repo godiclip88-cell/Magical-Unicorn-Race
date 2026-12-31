@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.GameUiState
 import com.example.R
+import com.example.game.economy.UpgradeEconomy
 import com.example.game.model.GameCatalog
 import com.example.game.model.GameScreen
 import com.example.game.model.GraphicsQuality
@@ -118,7 +119,8 @@ fun LoadingScreen(progress: Float) {
 fun MainMenuScreen(
   uiState: GameUiState,
   onPlay: () -> Unit,
-  onNavigate: (GameScreen) -> Unit
+  onNavigate: (GameScreen) -> Unit,
+  onClaimDailyReward: () -> Unit = {}
 ) {
   val selectedUnicorn = GameCatalog.unicornById(uiState.save.selectedUnicorn)
   val selectedRider = GameCatalog.riderById(uiState.save.selectedRider)
@@ -218,6 +220,44 @@ fun MainMenuScreen(
           MenuMiniBtn("Profile", Icons.Filled.Person, "nav_profile_button", Modifier.weight(1f)) { onNavigate(GameScreen.PLAYER_PROFILE) }
           MenuMiniBtn("Settings", Icons.Filled.Settings, "nav_settings_button", Modifier.weight(1f)) { onNavigate(GameScreen.SETTINGS) }
         }
+
+        // Compact Daily Reward status / claim action
+        val daily = uiState.dailyRewardStatus
+        if (daily != null) {
+          val trophyTxt = if (daily.nextReward.trophies > 0) " +${daily.nextReward.trophies}T" else ""
+          val dailyLabel = if (daily.canClaim) {
+            "Daily Day ${daily.nextDayNumber}: Claim +${daily.nextReward.coins}c +${daily.nextReward.xp} XP$trophyTxt"
+          } else {
+            "Daily Claimed • Streak ${daily.currentStreak}/7"
+          }
+          RoyalGradientButton(
+            onClick = onClaimDailyReward,
+            enabled = daily.canClaim,
+            isPrimary = false,
+            isGold = daily.canClaim,
+            modifier = Modifier.fillMaxWidth().testTag("daily_reward_button"),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+          ) {
+            Text(dailyLabel, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, maxLines = 1)
+          }
+        }
+
+        if (uiState.recentRewardNote.isNotBlank()) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = SkyBlue.copy(alpha = 0.35f),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text(
+              text = uiState.recentRewardNote,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              color = DeepPlum,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+          }
+        }
       }
     }
   }
@@ -256,6 +296,15 @@ fun UnicornSelectionScreen(
     RoyalCard(modifier = Modifier.widthIn(max = 780.dp).fillMaxSize()) {
       Column(modifier = Modifier.padding(16.dp)) {
         SubScreenHeader("Unicorn Stable", onBack)
+        val selUni = GameCatalog.unicornById(save.selectedUnicorn)
+        val selUniXp = save.unicornXp[save.selectedUnicorn] ?: 0
+        Text(
+          text = "Unlocked: ${save.unlockedUnicorns.size}/${GameCatalog.unicorns.size} • ${selUni.name}: Lv ${save.unicornLevel(selUni.id)} ($selUniXp XP) • Player Lv ${save.playerLevel()}",
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          color = DeepPlum.copy(alpha = 0.85f),
+          modifier = Modifier.padding(bottom = 8.dp)
+        )
         LazyVerticalGrid(
           columns = GridCells.Adaptive(minSize = 230.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -490,17 +539,9 @@ fun UpgradesScreen(
           items(GameCatalog.upgrades, key = { it.key }) { upg ->
             val lvl = save.upgradeLevel(upg.key)
             val isMax = lvl >= upg.maxLevel
-            val cost = save.upgradeCost(upg)
+            val cost = UpgradeEconomy.costForNextLevel(upg, lvl)
             val canAfford = save.coins >= cost
-            val nextBonusPct = when (upg.key) {
-              "speed" -> "+1.4%"
-              "acceleration" -> "+1.8%"
-              "stamina" -> "+2.5%"
-              "recovery" -> "+2.6%"
-              "boost" -> "+1.0%"
-              "agility" -> "+1.6%"
-              else -> "+0.08s Flight"
-            }
+            val nextBonusPct = UpgradeEconomy.effectLabelForKey(upg.key)
 
             RoyalCard(highlighted = lvl >= 10) {
               Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -565,7 +606,7 @@ fun TournamentScreen(
                 Text(cup.description, fontSize = 12.sp, color = DeepPlum.copy(alpha = 0.85f))
                 Surface(shape = RoundedCornerShape(10.dp), color = SkyBlue.copy(alpha = 0.35f)) {
                   Text(
-                    text = "Stages: $roundNames\nCup Bonus: +${cup.bonusCoins} Coins & +${cup.bonusTrophies} Trophies",
+                    text = "Stages: $roundNames\nCup Bonus (Top-2 avg): +${cup.bonusCoins} Coins & +${cup.bonusTrophies} Trophies\nStage rewards include difficulty & level bonuses",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = DeepPlum,

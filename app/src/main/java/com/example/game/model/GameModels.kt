@@ -255,7 +255,8 @@ data class RaceResult(
   val xpEarned: Int = 0,
   val finisherEntries: List<RacerFinishEntry> = emptyList(),
   val tournamentNote: String = "",
-  val hasNextTournamentStage: Boolean = false
+  val hasNextTournamentStage: Boolean = false,
+  val rewardBreakdownNote: String = ""
 )
 
 data class ActiveTournament(
@@ -407,7 +408,12 @@ data class PlayerSaveState(
   val musicEnabled: Boolean = true,
   val sfxEnabled: Boolean = true,
   val cameraShakeEnabled: Boolean = true,
-  val graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH
+  val graphicsQuality: GraphicsQuality = GraphicsQuality.HIGH,
+  val claimedLevelMilestones: Set<Int> = emptySet(),
+  val claimedAchievementRewardIds: Set<String> = emptySet(),
+  val lastDailyClaimEpochDay: Long = -1L,
+  val dailyRewardStreak: Int = 0,
+  val processedTransactionIds: Set<String> = emptySet()
 ) {
   fun playerLevel(): Int = (1 + totalXp / 300).coerceAtLeast(1)
 
@@ -429,10 +435,8 @@ data class PlayerSaveState(
     return (1 + xp / 120).coerceIn(1, 30)
   }
 
-  fun upgradeCost(def: UpgradeDef): Int {
-    val lvl = upgradeLevel(def.key)
-    return def.baseCost + (lvl - 1) * def.stepCost
-  }
+  fun upgradeCost(def: UpgradeDef): Int =
+    com.example.game.economy.UpgradeEconomy.costForNextLevel(def, upgradeLevel(def.key))
 
   fun averageUpgradeLevel(): Int =
     (upgradeSpeed + upgradeAcceleration + upgradeStamina + upgradeRecovery + upgradeBoost + upgradeAgility + upgradeFlight) / 7

@@ -164,6 +164,7 @@ fun UnicornRoyalRacingRoot(
       when (event) {
         Lifecycle.Event.ON_RESUME -> {
           glView.onResume()
+          viewModel.refreshDailyRewardStatus()
           if (latestState.save.musicEnabled) viewModel.sound.startMusic()
         }
         Lifecycle.Event.ON_PAUSE -> {
@@ -233,7 +234,8 @@ fun UnicornRoyalRacingRoot(
           GameScreen.MENU -> MainMenuScreen(
             uiState = uiState,
             onPlay = { viewModel.startQuickRace() },
-            onNavigate = viewModel::navigateTo
+            onNavigate = viewModel::navigateTo,
+            onClaimDailyReward = viewModel::claimDailyReward
           )
           GameScreen.UNICORNS -> UnicornSelectionScreen(
             uiState = uiState,
@@ -303,11 +305,14 @@ fun UnicornRoyalRacingRoot(
           )
           GameScreen.TROPHY_ROOM -> TrophyRoomScreen(
             uiState = uiState,
+            onClaimAchievement = viewModel::claimAchievementReward,
             onBack = { viewModel.navigateTo(GameScreen.MENU) }
           )
           GameScreen.PLAYER_PROFILE -> PlayerProfileScreen(
             uiState = uiState,
             onSaveName = viewModel::updatePlayerName,
+            onClaimMilestone = viewModel::claimLevelMilestone,
+            onClaimDailyReward = viewModel::claimDailyReward,
             onBack = { viewModel.navigateTo(GameScreen.MENU) }
           )
           GameScreen.SETTINGS -> SettingsScreen(
